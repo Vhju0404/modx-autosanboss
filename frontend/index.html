@@ -1,0 +1,507 @@
+<!DOCTYPE html>
+<html lang="vi" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MOD X · Auto Săn Boss &amp; Kẹp Khu Pro</title>
+  <link rel="icon" href="/favicon.ico" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-left">
+      <div class="brand">
+        <span class="brand-badge">MOD X</span>
+        <span class="brand-title">Auto Săn Boss &amp; Kẹp Khu Pro</span>
+      </div>
+      <nav class="nav-tabs" id="nav-tabs">
+        <button class="nav-tab active" data-tab="battle">🎯 Chiến Trường</button>
+        <button class="nav-tab" data-tab="accounts">👥 Dàn Acc</button>
+        <button class="nav-tab" data-tab="settings">⚙️ Cài Đặt Boss</button>
+        <button class="nav-tab" data-tab="proxy">🌐 Proxy &amp; Cap</button>
+        <button class="nav-tab" data-tab="logs">📜 Nhật Ký</button>
+      </nav>
+    </div>
+    <div class="topbar-right">
+      <span class="chip chip-ok" id="chip-online">Online: 0</span>
+      <span class="chip chip-info chip-ram" id="chip-ram">RAM: 0 MB</span>
+      <span class="chip chip-warn chip-camps" id="chip-camps">Chiến dịch: 0</span>
+      <button class="btn btn-sm" id="btn-privacy" title="Ẩn/Hiện tên tài khoản">👁 Ẩn Tên</button>
+      <button class="btn btn-sm" id="btn-theme" title="Đổi giao diện Sáng / Tối">🌓 Sáng/Tối</button>
+      <span class="sse-dot" id="sse-dot" title="Trạng thái kết nối live"></span>
+    </div>
+  </header>
+
+  <main class="main-wrap">
+    <!-- TAB 1: BATTLEFIELD & RADAR -->
+    <section class="tab-panel active" id="tab-battle">
+      <div class="battle-top">
+        <div class="card compact-card">
+          <div class="card-head">
+            <h3>🎮 Chế Độ Tự Động Khi Bắt Boss</h3>
+            <span class="muted" id="mode-hint">Áp dụng tức thì cho cả dàn</span>
+          </div>
+          <div class="mode-pills" id="mode-pills">
+            <button class="mode-pill" data-mode="lock">🔒 Kẹp Full Khu (Chống Phá)</button>
+            <button class="mode-pill" data-mode="fight">⚔️ Gom Quân Đấm Boss</button>
+            <button class="mode-pill" data-mode="radar">📡 Chỉ Dò &amp; Báo Radar</button>
+          </div>
+        </div>
+
+        <div class="card compact-card">
+          <div class="card-head">
+            <h3>⚡ Kẹp / Đấm Tay Bất Kỳ Map &amp; Khu (Tương Lai · Fide · Cold...)</h3>
+          </div>
+          <div class="manual-row">
+            <select id="man-server" class="inp inp-sm"></select>
+            <select id="man-map" class="inp inp-grow"></select>
+            <input id="man-zone" class="inp inp-zone" type="number" min="0" max="99" value="0" placeholder="Khu" title="Khu số" />
+            <button class="btn btn-primary btn-sm" id="btn-manual-lock">🔒 Kẹp Ngay</button>
+            <button class="btn btn-warn btn-sm" id="btn-manual-fight">⚔️ Đấm Ngay</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="active-hunts-box" class="active-hunts"></div>
+      <div id="active-campaigns-box" class="active-campaigns"></div>
+
+      <div class="card card-fill">
+        <div class="card-head">
+          <div class="head-inline">
+            <h3>📡 Boss Radar Live (Bắt Gói TCP cmd=93 · 0ms Chờ Chữ Chạy)</h3>
+            <span class="chip chip-info" id="radar-count">0 tin</span>
+          </div>
+          <div class="head-inline">
+            <select id="radar-srv-filter" class="inp inp-sm">
+              <option value="">Tất cả Server</option>
+            </select>
+            <input id="radar-search" class="inp inp-sm" placeholder="Lọc tên Boss / Map..." />
+          </div>
+        </div>
+        <div class="table-scroll">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th style="width:78px">Giờ VN</th>
+                <th style="width:76px">Server</th>
+                <th style="width:175px">Nhóm (Phân biệt Map)</th>
+                <th>Tên Boss</th>
+                <th style="width:190px">Map &amp; Khu</th>
+                <th style="width:140px">HP / Người</th>
+                <th style="width:110px">Trạng Thái</th>
+                <th style="width:160px">Thao Tác Nhanh</th>
+              </tr>
+            </thead>
+            <tbody id="radar-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 2: ACCOUNTS -->
+    <section class="tab-panel" id="tab-accounts">
+      <div class="toolbar">
+        <div class="toolbar-group">
+          <button class="btn btn-primary btn-sm" id="btn-add-acc">+ Thêm Acc</button>
+          <button class="btn btn-sm" id="btn-import-acc">📥 Nhập Nhiều</button>
+          <button class="btn btn-ok btn-sm" id="btn-start-headless">👻 Chạy Ẩn Chọn</button>
+          <button class="btn btn-info btn-sm" id="btn-start-visible">👁 Mở Hiện Chọn</button>
+          <button class="btn btn-warn btn-sm" id="btn-stop-selected">⏹ Dừng Chọn</button>
+          <button class="btn btn-danger btn-sm" id="btn-del-selected" disabled>🗑 Xóa Chọn</button>
+        </div>
+        <div class="toolbar-group">
+          <select id="bulk-role-select" class="inp inp-sm">
+            <option value="worker">Vai trò: Worker (Dò/Kẹp/Đấm)</option>
+            <option value="vip">Vai trò: 👑 VIP (Acc Chính)</option>
+            <option value="scout">Vai trò: 📡 Scout (Canh Sóng)</option>
+          </select>
+          <button class="btn btn-sm" id="btn-apply-role">Áp Vai Trò</button>
+          <button class="btn btn-sm" id="btn-arrange">📐 Xếp Cửa Sổ</button>
+          <button class="btn btn-danger btn-sm" id="btn-stop-all">⏹ Dừng Hết</button>
+        </div>
+      </div>
+
+      <div class="card card-fill">
+        <div class="table-scroll">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th style="width:34px"><input type="checkbox" id="acc-check-all" /></th>
+                <th style="width:44px">STT</th>
+                <th style="width:190px">Tài Khoản / SV</th>
+                <th style="width:92px">Vai Trò</th>
+                <th style="width:140px">Nhân Vật / NV#</th>
+                <th style="width:170px">Vị Trí (Map / Khu)</th>
+                <th style="width:165px">Tác Chiến</th>
+                <th style="width:125px">HP / Đậu</th>
+                <th style="width:115px">Proxy / RAM</th>
+                <th style="width:155px">Chuyển 0ms / Dừng</th>
+              </tr>
+            </thead>
+            <tbody id="acc-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 3: SETTINGS -->
+    <section class="tab-panel" id="tab-settings">
+      <div class="grid-2 scroll-panel">
+        <div class="card">
+          <div class="card-head">
+            <h3>🛡️ Luật Kẹp Khu · Nhường Last-Hit · Chống Vòng Lặp</h3>
+            <button class="btn btn-primary btn-sm" id="btn-save-settings">💾 Lưu Cài Đặt</button>
+          </div>
+          <div class="form-grid">
+            <label class="field span-2">
+              <span>Danh sách tên nhân vật Acc Chính (VIP) — mỗi dòng 1 tên (tự khóa cứng 15/15 ngay khi VIP vào khu)</span>
+              <textarea id="set-vip-names" class="inp" rows="3" placeholder="VD: AccChinh1&#10;AccChinh2"></textarea>
+            </label>
+            <label class="field">
+              <span>Chừa sẵn N slot cho VIP</span>
+              <input id="set-vip-reserve" class="inp" type="number" min="0" max="10" />
+            </label>
+            <label class="field">
+              <span>Chờ nối pha Boss (giây · TDST/Fide/Xên)</span>
+              <input id="set-phase-grace" class="inp" type="number" min="0" max="120" />
+            </label>
+            <label class="field">
+              <span>TTL dò tối đa 1 đợt (giây · chống lặp)</span>
+              <input id="set-hunt-ttl" class="inp" type="number" min="15" max="300" />
+            </label>
+            <label class="field">
+              <span>Số vòng quét tối đa (mặc định 1 vòng)</span>
+              <input id="set-max-passes" class="inp" type="number" min="1" max="3" />
+            </label>
+            <label class="field">
+              <span>Dừng đánh nhường Last-Hit khi Boss ≤ X% HP (0 = đấm chết)</span>
+              <input id="set-stop-hp" class="inp" type="number" min="0" max="90" />
+            </label>
+            <label class="field">
+              <span>Map chờ khi rảnh (-1 = đứng nguyên chỗ)</span>
+              <select id="set-wait-map" class="inp"></select>
+            </label>
+            <label class="field">
+              <span>Ăn Đậu khi HP ≤ %</span>
+              <input id="set-bean-hp" class="inp" type="number" min="5" max="95" />
+            </label>
+            <label class="field">
+              <span>Ăn Đậu khi KI ≤ %</span>
+              <input id="set-bean-mp" class="inp" type="number" min="5" max="95" />
+            </label>
+            <label class="field">
+              <span>Độ trễ mở mỗi acc (ms)</span>
+              <input id="set-launch-delay" class="inp" type="number" min="300" max="15000" />
+            </label>
+            <label class="field">
+              <span>Chế độ hiển thị cửa sổ 0ms</span>
+              <select id="set-eco-mode" class="inp">
+                <option value="grid">Grid (Sạch · Kẻ ô nhẹ)</option>
+                <option value="lite">Lite (Tắt hiệu ứng)</option>
+                <option value="full">Full (Đầy đủ)</option>
+                <option value="blackout">Blackout (Siêu nhẹ VPS)</option>
+              </select>
+            </label>
+            <div class="field span-2">
+              <div class="skill-combo-head">
+                <span>🥋 Combo 27 Skill Đánh Boss Theo 3 Hành Tinh <span class="muted">(bỏ trống = tự chọn skill mạnh nhất)</span></span>
+                <div class="inline-row">
+                  <button type="button" class="btn btn-xs" id="btn-skills-auto">✨ Tự Động</button>
+                  <button type="button" class="btn btn-xs btn-primary" id="btn-skills-boss">⚔️ Combo Săn Boss</button>
+                </div>
+              </div>
+              <div class="skill-combo-box">
+                <div id="skill-combo-groups"></div>
+                <div class="muted" style="font-size:11px;margin-top:4px">Vàng = Skill đánh · Xanh dương = Skill hỗ trợ/buff · Đã chọn: <b id="skill-selected-count">Tự động</b></div>
+              </div>
+            </div>
+          </div>
+          <div class="check-grid">
+            <label class="chk"><input type="checkbox" id="set-safe-corner" /> Clone kẹp đứng góc rìa né Boss (0 đánh)</label>
+            <label class="chk"><input type="checkbox" id="set-use-shield" /> Tự bật Khiên năng lượng</label>
+            <label class="chk"><input type="checkbox" id="set-use-buffs" /> Bật full buff khi Đấm Boss (Khỉ/Tái tạo/Huýt sáo)</label>
+            <label class="chk"><input type="checkbox" id="set-eat-bean" /> Tự ăn Đậu Thần trong túi</label>
+            <label class="chk"><input type="checkbox" id="set-auto-loot" /> Tự nhặt đồ Boss rơi (4s sau khi Boss chết)</label>
+            <label class="chk"><input type="checkbox" id="set-use-capsule" /> Dùng Capsule bay nhanh qua Map</label>
+            <label class="chk"><input type="checkbox" id="set-auto-lock" /> Bắt trúng Boss tự chuyển Kẹp/Đấm theo Mode</label>
+            <label class="chk"><input type="checkbox" id="set-only-notify" /> Chỉ săn Boss có thông báo xuất hiện (0 quét mù)</label>
+            <label class="chk"><input type="checkbox" id="set-active-watch" /> Bật canh chủ động theo chu kỳ (cho Kuku/Boss không TB)</label>
+          </div>
+          <div class="inline-row" style="margin-top:8px">
+            <span class="muted">Chu kỳ quét nghỉ canh chủ động (giây):</span>
+            <input id="set-watch-interval" class="inp inp-zone" type="number" min="20" max="600" />
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <h3>🎯 Chọn Nhóm Boss Săn / Kẹp (Tách Riêng TDST Fide &amp; Namếc)</h3>
+          </div>
+          <div id="preset-list" class="preset-list"></div>
+
+          <hr class="sep" />
+          <div class="card-head">
+            <h3>➕ Boss Sự Kiện / Tự Setup Tùy Chỉnh</h3>
+          </div>
+          <div class="form-grid">
+            <label class="field">
+              <span>Tên hiển thị</span>
+              <input id="cb-name" class="inp" placeholder="VD: Boss Sự Kiện Tết" />
+            </label>
+            <label class="field">
+              <span>Từ khóa tên Boss (cách dấu phẩy)</span>
+              <input id="cb-patterns" class="inp" placeholder="VD: thien su, beerus" />
+            </label>
+            <label class="field">
+              <span>Danh sách Map ID (cách dấu phẩy, trống = mọi map)</span>
+              <input id="cb-maps" class="inp" placeholder="VD: 92, 93, 94" />
+            </label>
+            <label class="field">
+              <span>Chu kỳ quét nghỉ nếu không TB (giây)</span>
+              <input id="cb-interval" class="inp" type="number" min="20" max="600" value="90" />
+            </label>
+          </div>
+          <div class="inline-row" style="margin-top:6px">
+            <label class="chk"><input type="checkbox" id="cb-notify" checked /> Có thông báo cmd=93</label>
+            <label class="chk"><input type="checkbox" id="cb-multiphase" /> Boss nhiều pha</label>
+            <button class="btn btn-primary btn-sm" id="btn-add-custom-boss">+ Thêm Boss</button>
+          </div>
+          <div id="custom-boss-list" class="custom-boss-list"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 4: PROXY, CAPTCHA, TELEGRAM -->
+    <section class="tab-panel" id="tab-proxy">
+      <div class="grid-2 scroll-panel">
+        <div class="card">
+          <div class="card-head">
+            <h3>🌐 Cấu Hình Proxy (Tách Rành Mạch Xoay vs Tĩnh)</h3>
+            <button class="btn btn-primary btn-sm" id="btn-save-proxy">💾 Lưu Proxy</button>
+          </div>
+          <div class="mode-pills" id="proxy-mode-pills">
+            <button class="mode-pill" data-pmode="direct">🏠 Mạng Nhà (Trực Tiếp)</button>
+            <button class="mode-pill" data-pmode="rotating">🔄 Proxy Xoay (Sticky Session)</button>
+            <button class="mode-pill" data-pmode="static">📌 Proxy Riêng (IP Tĩnh)</button>
+          </div>
+
+          <div class="subcard" id="box-rotating">
+            <h4>🔄 Proxy Xoay (Tự xoay IP ngay khi node chết SOCKS5/502)</h4>
+            <div class="form-grid">
+              <label class="field span-2">
+                <span>Chuỗi Proxy Xoay (hỗ trợ <code>{session}</code> hoặc <code>-session-XXXX</code>)</span>
+                <input id="px-rot-raw" class="inp" placeholder="host:port:user-session-{session}:pass" />
+              </label>
+              <label class="field">
+                <span>Giao thức</span>
+                <select id="px-rot-type" class="inp">
+                  <option value="socks5">SOCKS5</option>
+                  <option value="http">HTTP</option>
+                </select>
+              </label>
+              <label class="field">
+                <span>Chia tải IP Xoay</span>
+                <select id="px-rot-per-ip" class="inp">
+                  <option value="5">Tự chia 5 acc / 1 IP</option>
+                  <option value="1">1 acc / 1 IP riêng</option>
+                  <option value="3">Tự chia 3 acc / 1 IP</option>
+                  <option value="10">Tự chia 10 acc / 1 IP</option>
+                </select>
+              </label>
+            </div>
+            <div class="inline-row" style="margin-top:8px">
+              <button class="btn btn-sm" id="btn-test-rot">🧪 Kiểm Tra Proxy Xoay</button>
+              <span class="muted" id="rot-test-out"></span>
+            </div>
+          </div>
+
+          <div class="subcard" id="box-static">
+            <div class="card-head">
+              <h4>📌 Danh Sách Proxy Riêng (IP Tĩnh)</h4>
+              <div class="head-inline">
+                <span class="muted">1 IP tối đa:</span>
+                <input id="px-static-max" class="inp inp-zone" type="number" min="1" max="20" value="5" />
+                <span class="muted">acc</span>
+              </div>
+            </div>
+            <div class="inline-row" style="margin-bottom:8px">
+              <input id="px-import-input" class="inp inp-grow" placeholder="Nhập proxy: ip:port hoặc ip:port:user:pass (ngăn cách bằng dấu ; hoặc dòng mới)" />
+              <select id="px-import-type" class="inp inp-sm">
+                <option value="socks5">SOCKS5</option>
+                <option value="http">HTTP</option>
+              </select>
+              <button class="btn btn-sm btn-primary" id="btn-import-px">+ Thêm</button>
+              <button class="btn btn-sm" id="btn-test-px">🧪 Test Hết</button>
+            </div>
+            <div class="table-scroll" style="max-height:220px">
+              <table class="data-table">
+                <thead>
+                  <tr><th>Host:Port</th><th>Loại</th><th>Trạng Thái</th><th>Tài Khoản</th><th style="width:60px">Xóa</th></tr>
+                </thead>
+                <tbody id="px-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <h3>🤖 Captcha AI &amp; Thông Báo Telegram</h3>
+            <button class="btn btn-primary btn-sm" id="btn-save-integ">💾 Lưu Kết Nối</button>
+          </div>
+          <div class="subcard">
+            <h4>🧩 Giải Captcha AI (antibug.online)</h4>
+            <div class="form-grid">
+              <label class="field span-2">
+                <span>API Key Captcha</span>
+                <input id="cap-key" class="inp" type="password" placeholder="Nhập API Key Captcha..." />
+              </label>
+              <label class="field span-2">
+                <span>API URL (để trống = mặc định hệ thống)</span>
+                <input id="cap-url" class="inp" placeholder="https://antibug.online/api/captcha/solve" />
+              </label>
+            </div>
+            <div class="inline-row" style="margin-top:8px">
+              <button class="btn btn-sm" id="btn-check-cap">🔑 Kiểm Tra Key</button>
+              <span class="muted" id="cap-out"></span>
+            </div>
+          </div>
+
+          <div class="subcard">
+            <h4>📨 Telegram Báo Boss Mọc &amp; Khóa Khu</h4>
+            <div class="form-grid">
+              <label class="field span-2">
+                <span>Bot Token</span>
+                <input id="tg-token" class="inp" type="password" placeholder="123456:ABC-DEF..." />
+              </label>
+              <label class="field span-2">
+                <span>Chat ID</span>
+                <input id="tg-chat" class="inp" placeholder="-100xxxxxxxxxx hoặc user_id" />
+              </label>
+            </div>
+            <div class="inline-row" style="margin-top:8px">
+              <label class="chk"><input type="checkbox" id="tg-enabled" checked /> Bật gửi thông báo Telegram</label>
+              <button class="btn btn-sm" id="btn-test-tg">📨 Gửi Tin Thử</button>
+              <span class="muted" id="tg-out"></span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 5: LOGS -->
+    <section class="tab-panel" id="tab-logs">
+      <div class="toolbar">
+        <div class="toolbar-group">
+          <select id="log-level-filter" class="inp inp-sm">
+            <option value="">Tất cả mức</option>
+            <option value="BOSS">BOSS (Chiến trường)</option>
+            <option value="WARN">Cảnh báo</option>
+            <option value="ERR">Lỗi</option>
+            <option value="INFO">Thông tin</option>
+          </select>
+          <input id="log-search" class="inp inp-sm" placeholder="Tìm trong nhật ký..." />
+        </div>
+        <div class="toolbar-group">
+          <button class="btn btn-sm btn-danger" id="btn-clear-logs">🗑 Xóa Nhật Ký</button>
+        </div>
+      </div>
+      <div class="card card-fill">
+        <div class="table-scroll">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th style="width:92px">Giờ VN</th>
+                <th style="width:74px">Mức</th>
+                <th style="width:120px">Nguồn</th>
+                <th>Nội Dung</th>
+              </tr>
+            </thead>
+            <tbody id="log-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="statusbar">
+    <div class="status-left">
+      <span id="sb-mode">Mode: Kẹp Full Khu</span>
+      <span class="sb-sep">·</span>
+      <span id="sb-proxy">Proxy: Mạng nhà</span>
+      <span class="sb-sep">·</span>
+      <span id="sb-cap">Captcha: Chưa đặt</span>
+    </div>
+    <div class="status-right">
+      <span id="sb-ports">Web :20369 · Hub :20368</span>
+      <span class="sb-sep">·</span>
+      <span id="sb-ver">MOD X H TEAM v1.0.0</span>
+    </div>
+  </footer>
+
+  <!-- MODAL: ADD / IMPORT ACCOUNTS -->
+  <div class="modal-backdrop" id="modal-acc">
+    <div class="modal-box">
+      <div class="modal-head">
+        <h3 id="modal-acc-title">Thêm Tài Khoản</h3>
+        <button class="btn btn-sm" id="modal-acc-close">✕</button>
+      </div>
+      <div id="modal-single-body" class="form-grid">
+        <label class="field">
+          <span>Tài khoản</span>
+          <input id="m-user" class="inp" placeholder="email hoặc tên đăng nhập" />
+        </label>
+        <label class="field">
+          <span>Mật khẩu</span>
+          <input id="m-pass" class="inp" type="password" placeholder="mật khẩu" />
+        </label>
+        <label class="field">
+          <span>Server</span>
+          <select id="m-srv" class="inp"></select>
+        </label>
+        <label class="field">
+          <span>Vai trò</span>
+          <select id="m-role" class="inp">
+            <option value="worker">Worker (Dò / Kẹp / Đấm)</option>
+            <option value="vip">👑 VIP (Acc Chính)</option>
+            <option value="scout">📡 Scout (Canh Sóng)</option>
+          </select>
+        </label>
+      </div>
+      <div id="modal-import-body" style="display:none">
+        <div class="form-grid" style="margin-bottom:8px">
+          <label class="field">
+            <span>Server mặc định (nếu dòng không ghi SV)</span>
+            <select id="imp-srv" class="inp"></select>
+          </label>
+          <label class="field">
+            <span>Vai trò mặc định</span>
+            <select id="imp-role" class="inp">
+              <option value="worker">Worker (Dò / Kẹp / Đấm)</option>
+              <option value="vip">👑 VIP (Acc Chính)</option>
+              <option value="scout">📡 Scout (Canh Sóng)</option>
+            </select>
+          </label>
+        </div>
+        <label class="field">
+          <span>Danh sách acc (mỗi dòng: <code>user|pass|sv</code> hoặc <code>user|pass</code>)</span>
+          <textarea id="imp-text" class="inp" rows="7" placeholder="acc1@gmail.com|pass1|sv7&#10;acc2@gmail.com|pass2|sv7"></textarea>
+        </label>
+      </div>
+      <div class="modal-foot">
+        <button class="btn btn-sm" id="modal-acc-cancel">Hủy</button>
+        <button class="btn btn-primary btn-sm" id="modal-acc-save">Lưu</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast-wrap" id="toast-wrap"></div>
+
+  <script src="/js/maps.js"></script>
+  <script src="/js/app.js"></script>
+  <script src="/js/tab_battle.js"></script>
+  <script src="/js/tab_accounts.js"></script>
+  <script src="/js/tab_settings.js"></script>
+  <script src="/js/tab_proxy_log.js"></script>
+</body>
+</html>

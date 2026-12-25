@@ -1,0 +1,83 @@
+﻿====================================================================
+  MOD X · AUTO SĂN BOSS & KẸP KHU PRO v1.0.0 (100% Pure Rust)
+  Cổng Web QLTK: http://127.0.0.1:20369 | Hub: 127.0.0.1:20368
+  Tương thích: Windows Server 2012 R2 -> Windows 11 (0 .NET, 0 Unity)
+====================================================================
+
+1. KHỞI ĐỘNG NHANH
+------------------
+- Chạy file ModX_HTeam_AutoSanBoss.exe.
+- Giao diện Web QLTK tự mở tại http://127.0.0.1:20369 (khi đóng cửa sổ trình duyệt,
+  phần mềm chạy gọn dưới khay hệ thống; nhấp đúp biểu tượng khay để mở lại).
+- Có thể đổi giao diện Sáng / Tối và bật chế độ Ẩn Tên Tài Khoản ở góc trên bên phải.
+
+2. CÁC VAI TRÒ TÀI KHOẢN (TAB "TÀI KHOẢN")
+------------------------------------------
+- Worker (mặc định): Acc clone dùng để dò khu, kẹp full khu, đứng dự bị vòng ngoài,
+  hoặc hội đồng đấm Boss.
+- VIP (Acc Chính trong tool): Tự bay vào khu đã khóa để ăn Boss hoặc đánh dứt điểm
+  khi bật chế độ Nhường Last-Hit. Nếu Acc Chính tự chơi bên ngoài tool (không nhập
+  vào QLTK), chỉ cần điền tên nhân vật vào ô "Tên Acc Chính (VIP)" ở tab Cài Đặt Boss.
+- Scout (Acc Nghe Sóng): Acc nhẹ đứng chờ nghe gói thông báo Boss cmd=93 (tất cả
+  acc đang online đều tự động nghe cmd=93 tức thì 0ms, không bị trễ do hàng đợi
+  dòng chữ chạy dưới màn hình game).
+
+3. 3 CHẾ ĐỘ VẬN HÀNH (TAB "CHIẾN TRƯỜNG & RADAR")
+-------------------------------------------------
+(1) Kẹp Full Khu (Chống Phá Mọi Boss / Mọi Map & Khu):
+    - Dùng cho cả việc kẹp NV Tiểu Đội Sát Thủ (Fide/Nappa hoặc Namếc), kẹp Boss
+      Tương Lai (Android, Xên, Black Goku), Cold (Cooler)...
+    - Tự động chừa đúng số slot cho VIP (Chừa slot VIP); ngay khoảnh khắc nhân vật
+      VIP bước vào khu, hệ thống lập tức đẩy đủ 15/15 để khóa cứng chống phá.
+    - Clone dư tự động đứng ở khu kề bên cùng map (Dự bị ngoài). Nếu 1 acc trong khu
+      bị Boss giết hoặc rớt mạng, acc dự bị nhảy vào trám slot trong < 1 giây bằng
+      1 gói đổi khu duy nhất (không chạy lại Xmap, không tốn ngọc).
+    - Nút Nhả 1 Slot (15s): Cho 1 clone nhảy ra khu kế bên 15 giây để Acc Chính vào;
+      hệ thống tự hủy đếm ngược và khóa lại ngay khi phát hiện VIP vừa vào khu.
+    - Chống kéo agro Boss: Acc kẹp tự chạy ra góc xa Boss nhất, tuyệt đối không đánh
+      Boss, tự bật Khiên năng lượng (#19) và ăn Đậu thần khi tụt HP/KI.
+
+(2) Gom Quân Đấm Boss (Hội Đồng Săn Boss):
+    - Tự kéo cả dàn vào khu có Boss, dùng danh sách chiêu thức đã cài để hội đồng.
+    - Hỗ trợ Nhường Last-Hit (Dừng đấm nhường Last-Hit <= X% HP): Clone dừng đánh
+      khi Boss tụt dưới ngưỡng HP để Acc Chính (VIP) dứt điểm ăn nhiệm vụ / đồ; bấm
+      nút Đấm Dứt Điểm trên thẻ chiến dịch nếu muốn cả dàn kết liễu luôn.
+    - Tự động nhặt vật phẩm Boss rơi trong 4 giây sau khi Boss chết (có thể bật/tắt).
+
+(3) Chỉ Dò & Báo Radar Live:
+    - Khi có tin cmd=93 hoặc quét trúng Boss, giữ 1 mắt theo dõi máu Boss và sĩ số
+      khu theo thời gian thực + gửi cảnh báo Telegram (nếu đã cài).
+    - Mỗi dòng trên bảng Radar Live có sẵn nút Kẹp / Đấm 1 bấm để điều quân ngay.
+
+* KẸP / ĐẤM TAY BẤT KỲ MAP & KHU NÀO:
+  Chọn Server + Map + Số Khu ở ô "Kẹp / Đấm Tay Bất Kỳ Map & Khu" rồi bấm Kẹp Full Khu
+  hoặc Gom Đấm Boss — dùng được cho mọi map kể cả khi không có thông báo Boss.
+
+4. PHÂN BIỆT TDST FIDE/NAPPA VS TDST NAMẾC & CHỐNG VÒNG LẶP
+-----------------------------------------------------------
+- Hệ thống tách hoàn toàn TDST Fide / Nappa (Map 79, 82, 83) và TDST Namếc
+  (Map 10, 11, 12, 25, 31, 32, 33, 34, 43) theo đúng ID bản đồ, khóa cứng 2 bẫy
+  trùng tên map (Trạm tàu vũ trụ + TDST -> Map 25 Namếc; Vách núi Moori -> Map 43).
+- 4 lớp chống vòng lặp vô tận:
+  1. Hủy dò mù ngay khi có thông báo Boss bị tiêu diệt (cmd=93), nhưng không hủy
+     nhầm chiến dịch đang thấy Boss sống bằng mắt thật trong khu.
+  2. Mỗi đợt dò quét mỗi khu đúng số vòng tối đa (mặc định 1 vòng) và có hạn giờ TTL
+     (mặc định 60 giây), tự bỏ qua các khu đã đầy.
+  3. Giữ khu theo thời gian Giữ khu chờ nối pha (mặc định 15 giây) cho Boss đổi
+     pha (TDST, Fide 1-2-3, Xên, Black Goku, Cooler), hết hạn không thấy Boss tự xả khu.
+  4. Acc chưa đủ nhiệm vụ mở hành tinh (Nappa >= NV22, Tương Lai >= NV25, Cold >= NV31)
+     tự báo không vào được map thay vì chạy lặp vô hạn.
+
+5. CHUYỂN HIỆN <-> ẨN 0ms (KHÔNG RỚT KHU)
+-----------------------------------------
+- Toàn bộ kết nối mạng với máy chủ TeaMobi do lõi ẩn game\nro-swarm.exe nắm giữ.
+- Bấm Hiện 0ms hoặc Ẩn 0ms ngay trên từng dòng tài khoản để mở/đóng cửa sổ game
+  30 FPS (game\nro-client.exe) tức thì mà không đứt kết nối, không phải đăng nhập
+  lại và không mất slot khu đang kẹp.
+
+6. PROXY, CAPTCHA & TELEGRAM (TAB "PROXY & CAPTCHA")
+----------------------------------------------------
+- Tách riêng Proxy Xoay (tự chia 5 acc / 1 IP hoặc 1 acc / 1 IP, tự xoay IP khi lỗi)
+  và Proxy Tĩnh (tự chọn số acc tối đa trên 1 IP).
+- Lưu mật khẩu tài khoản được mã hóa AES-256-GCM bằng khóa .vault.key cục bộ trong
+  thư mục data\. Tuyệt đối không gửi thư mục data\ khi chia sẻ bản tool cho người khác.

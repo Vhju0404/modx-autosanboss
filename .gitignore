@@ -1,0 +1,12 @@
+target/
+data/
+logs/
+release/
+dist/
+tmp/
+game/assets/
+game/rms_cache/
+*.exe
+*.zip
+*.log
+*.tmp

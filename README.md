@@ -1,0 +1,19 @@
+# MOD X · Auto Săn Boss & Kẹp Khu Pro (`v1.0.0-test`)
+
+> **Bản Test Công Khai (100% Pure Rust · Clean-Room Open Source · 0 .NET · 0 Unity · Win Server 2012 R2 → Win 11)**
+
+## Kiến trúc 3-crate Pure Rust
+- **`qltk-rs/`** (`ModX_HTeam_AutoSanBoss.exe`, ~2.1 MB): Web QLTK (`http://127.0.0.1:20369`), Hub TCP (`127.0.0.1:20368`), Fleet `BossCoordinator`, kho mã hóa AES-256-GCM cục bộ, Proxy Xoay/Tĩnh, Captcha AI, Telegram, Win32 System Tray.
+- **`swarm-rs/`** (`game/nro-swarm.exe`, ~1.3 MB): Lõi chạy ẩn IOCP TeaMobi v250 (~2 MB RAM/acc), nghe gói `cmd=93` trực tiếp tầng TCP (0ms trễ dòng chữ chạy), Unified Master 0ms Relay Server, Xmap + `BossFsm`.
+- **`client-rs/`** (`game/nro-client.exe`, ~7.8 MB): Cửa sổ game thuần Rust 30 FPS `--relay`, chuyển **`Ẩn ⇄ Hiện 0ms`** không rớt kết nối và không mất slot khu.
+
+## Tính năng chính (Bản Test `v1.0.0-test`)
+1. **Bắt thông báo Boss `cmd=93` tầng socket (0ms):** Không chờ hàng đợi chữ chạy `ll_iet` dưới game.
+2. **Phân biệt rành mạch TDST Fide/Nappa vs TDST Namếc:** Tách 2 tập `map_id` không giao nhau (`{79, 82, 83}` vs `{10, 11, 12, 25, 31, 32, 33, 34, 43}`), khóa 2 bẫy trùng tên map (`Trạm tàu vũ trụ → M25`, `Vách núi Moori → M43`).
+3. **Mode 1 — Kẹp Full Khu chống phá (mọi Boss, mọi Map & Khu):** Chừa slot VIP, VIP vào tự khóa cứng `15/15`, clone dự bị đứng khu kề bên trám lỗ `<1s`, nút **`Nhả 1 Slot (15s)`**, đứng góc né Boss không đánh, Khiên + Đậu thần.
+4. **Mode 2 — Gom Quân Đấm Boss:** Chọn **Combo 27 Skill theo 3 hành tinh (Trái Đất / Namek / Xayda)**, tùy chọn **Nhường Last-Hit `<= X% HP`** + nút **Đấm Dứt Điểm**, tự nhặt đồ rơi 4s.
+5. **Mode 3 — Chỉ Dò & Báo Radar Live:** Bám máu Boss + sĩ số khu + Telegram + nút Kẹp/Đấm 1 chạm.
+6. **4 lớp chống vòng lặp vô tận:** Hủy dò mù bằng kill-feed `cmd=93`, giới hạn vòng quét + TTL, giữ khu nối pha (`phase_grace_sec`), phát hiện acc thiếu nhiệm vụ hành tinh (`map_unreachable`).
+
+## Tải & Sử dụng
+Tải gói đóng gói sẵn tại [Releases](https://github.com/Vhju0404/modx-autosanboss/releases) hoặc tại cổng [antibug.online](https://antibug.online), giải nén ra thư mục riêng và mở `ModX_HTeam_AutoSanBoss.exe`. Xem hướng dẫn chi tiết trong `HDSD.txt`.

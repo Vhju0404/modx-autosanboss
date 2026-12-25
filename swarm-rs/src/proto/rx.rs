@@ -1,0 +1,577 @@
+use std::io;
+use std::sync::Arc;
+
+use crate::proto::codec::{Packet, Reader};
+use crate::proto::rx_map::{
+    handle_map_info, handle_mob_change_drop, handle_mob_die, handle_mob_hp_or_miss,
+    handle_my_pick_item, handle_other_attack_packet, handle_player_drop, parse_load_point,
+    parse_other_char, read_item_array, recount_potions,
+};
+use crate::proto::rx_static::{parse_item_new, parse_tile_set};
+use crate::proto::rx_world::{handle_not_map, handle_server_notice_packet, handle_sub_command, maybe_send_client_ok};
+use crate::proto::tx;
+use crate::state::*;
+use crate::world::shared::SharedWorld;
+
+/// Apply one decoded RX packet to `SessionState` & `SharedWorld`, returning immediate TX replies.
+pub fn handle_packet(
+    pkt: &Packet,
+    st: &mut SessionState,
+    world: &Arc<SharedWorld>,
+    now_ms: i64,
+) -> Vec<Packet> {
+    let mut replies = Vec::new();
+    if let Err(e) = dispatch_inner(pkt, st, world, now_ms, &mut replies) {
+        let hex: String = pkt.data.iter().take(64).map(|b| format!("{:02x}", b)).collect();
+        eprintln!("[RX PARSE ERR] cmd={} len={} err={} hex={}", pkt.cmd, pkt.data.len(), e, hex);
+    }
+    replies
+}
+
+fn dispatch_inner(
+    pkt: &Packet,
+    st: &mut SessionState,
+    world: &Arc<SharedWorld>,
+    now_ms: i64,
+    replies: &mut Vec<Packet>,
+) -> io::Result<()> {
+    let mut rd = Reader::new(&pkt.data);
+    match pkt.cmd {
+        -101 => {
+            let real_user = rd.read_utf()?;
+            if !real_user.trim().is_empty() {
+                st.registered_user = Some(real_user.clone());
+                st.phase = ScreenPhase::LoggingIn;
+                replies.push(tx::set_client_type(&world.info_blob));
+                replies.push(tx::login_with_type(&real_user, "", 1));
+            }
+        }
+        -29 => {
+            let sub = rd.read_i8()?;
+            if sub == 2 {
+                let _link = rd.read_utf()?;
+                let _ = rd.read_i8();
+                st.client_info_ok = true;
+            }
+        }
+        -28 => handle_not_map(&mut rd, st, world, now_ms, replies)?,
+        -30 => handle_sub_command(&mut rd, st, world, replies)?,
+        -87 => {
+            let vc_data = crate::proto::rx_visual::handle_update_data_visual(&mut rd, world)?;
+            if let Ok(mut m) = world.meta.write() {
+                m.vs_data = vc_data;
+                m.has_data = true;
+            }
+            st.pending_data = false;
+            maybe_send_client_ok(st, replies);
+        }
+        11 => { let _ = crate::proto::rx_visual::handle_mob_template_visual(&mut rd, world); }
+        -67 => { let _ = crate::proto::rx_visual::handle_icon_visual(&mut rd, world); }
+        12 => {
+            let sub = rd.read_i8()?;
+            if sub == 0 {
+                let _ = parse_item_new(&mut rd, world, Some(1));
+                st.pending_item = false;
+                maybe_send_client_ok(st, replies);
+            }
+        }
+        -82 => {
+            parse_tile_set(&mut rd, world)?;
+            if st.tile_id > 0 {
+                if let Some(grid) = st.map_grid.as_ref() {
+                    st.tile_types = world.build_tile_types(st.tile_id, grid);
+                }
+            }
+        }
+        0 => {
+            let n = rd.read_u8()? as usize;
+            st.choose_chars.clear();
+            for _ in 0..n {
+                let pid = rd.read_i32()?;
+                let name = rd.read_utf()?;
+                let _head = rd.read_i16()?;
+                let _body = rd.read_i16()?;
+                let _leg = rd.read_i16()?;
+                let _pow = rd.read_i64()?;
+                st.choose_chars.push((pid, name));
+            }
+            st.phase = ScreenPhase::ChooseChar;
+        }
+        2 => {
+            st.is_loading_map = false;
+            st.phase = ScreenPhase::CreateChar;
+        }
+        42 => {
+            st.is_loading_map = false;
+            st.kyc_have_name = rd.read_i8().unwrap_or(0);
+            st.phase = ScreenPhase::RegisterKyc;
+        }
+        -26 => {
+            let text = rd.read_utf()?;
+            st.is_loading_map = false;
+            st.last_dialog = Some(text.clone());
+            st.pending_dialog_queue.push(text);
+        }
+        // `cmd=93` (0x5d): TeaMobi chatVip / Boss spawn & kill global broadcast.
+        // Captured directly at socket layer (0ms wait — bypasses client scrolling `ll_iet` queue!).
+        93 => {
+            let raw = rd.read_utf()?;
+            let cleaned = raw.trim().trim_start_matches('!').trim().to_string();
+            if !cleaned.is_empty() {
+                if st.pending_boss_notifies.len() >= 64 {
+                    st.pending_boss_notifies.remove(0);
+                }
+                st.pending_boss_notifies.push(cleaned);
+            }
+        }
+        -25 | 94 | 35 | 92 | -70 => handle_server_notice_packet(pkt.cmd, &mut rd, st)?,
+        65 => {
+            let _id = rd.read_i8()?;
+            let text = rd.read_utf()?;
+            let secs = rd.read_i16().unwrap_or(0);
+            if secs != 0 && !text.trim().is_empty() {
+                st.pending_info_queue.push(text);
+            }
+        }
+        -24 => {
+            st.transport_pending = false;
+            handle_map_info(&mut rd, &pkt.data, st, world, now_ms, replies)?;
+        }
+        -42 => parse_load_point(&mut rd, st)?,
+        -37 => {
+            let act = rd.read_i8()?;
+            if act == 0 {
+                st.head = rd.read_i16()?;
+                st.body = read_item_array(&mut rd)?;
+            }
+        }
+        -36 => {
+            let act = rd.read_i8()?;
+            if act == 0 {
+                st.bag = read_item_array(&mut rd)?;
+                recount_potions(st, world);
+            } else if act == 2 {
+                let idx = rd.read_u8()? as usize;
+                let qty = rd.read_i32()?;
+                if let Some(slot) = st.bag.get_mut(idx) {
+                    if qty <= 0 {
+                        *slot = None;
+                    } else if let Some(it) = slot {
+                        it.quantity = qty;
+                    }
+                }
+                recount_potions(st, world);
+            }
+        }
+        -35 => {
+            if rd.read_i8()? == 0 {
+                st.box_items = read_item_array(&mut rd)?;
+            }
+        }
+        -43 => {
+            let item_action = rd.read_i8()?;
+            let where_loc = rd.read_i8()?;
+            let index = rd.read_i8()?;
+            let info = rd.read_utf()?;
+            st.pending_item_confirm = Some((item_action, where_loc, index, info));
+        }
+        -45 => {
+            let sub = rd.read_i8()?;
+            let cid = rd.read_i32()?;
+            let _sk_id = rd.read_i16()?;
+            if sub == 3 && cid == st.char_id {
+                st.is_charge = false;
+            }
+        }
+        -116 => {
+            st.can_auto_play = rd.read_i8()? == 1;
+        }
+        -106 => {
+            let icon_id = rd.read_i16()?;
+            let secs = rd.read_i16()? as i32;
+            if secs <= 0 {
+                st.item_times.remove(&icon_id);
+            } else {
+                st.item_times.insert(icon_id, now_ms + (secs as i64) * 1000);
+            }
+            if icon_id == 4387 {
+                st.tdlt_item_time_sec = secs.max(0);
+                st.tdlt_item_time_at_ms = now_ms;
+            }
+        }
+        -105 => {
+            let max_time = rd.read_i16().unwrap_or(0);
+            let _t_type = rd.read_i8().unwrap_or(0);
+            st.transport_pending = true;
+            st.transport_max_time = max_time;
+            st.transport_sent_ms = 0;
+        }
+        -103 => {
+            let act = rd.read_i8()?;
+            if act == 1 {
+                let cid = rd.read_i32()?;
+                let new_flag = rd.read_i8()?;
+                if cid == st.char_id {
+                    st.c_flag = new_flag;
+                } else {
+                    st.other_flags.insert(cid, new_flag);
+                    if let Some(oc) = st.others.iter_mut().find(|c| c.char_id == cid) {
+                        oc.c_flag = new_flag;
+                    }
+                }
+            }
+        }
+        -91 => {
+            let n = rd.read_u8()? as usize;
+            let mut entries = Vec::with_capacity(n);
+            for _ in 0..n {
+                let m = rd.read_utf()?;
+                let p = rd.read_utf()?;
+                entries.push((m, p));
+            }
+            st.capsule_maps = Some(entries);
+        }
+        40 => {
+            let task_id = rd.read_i16()?;
+            let index = rd.read_i8()?;
+            let name = rd.read_utf()?;
+            let detail = rd.read_utf()?;
+            let n = rd.read_u8()? as usize;
+            let mut sub_names = Vec::with_capacity(n);
+            let mut sub_npc_ids = Vec::with_capacity(n);
+            let mut sub_map_ids = Vec::with_capacity(n);
+            for _ in 0..n {
+                let sub = rd.read_utf()?;
+                let npc_id = rd.read_i8()?;
+                let map_id = rd.read_i16()?;
+                let _content = rd.read_utf()?;
+                sub_names.push(sub);
+                sub_npc_ids.push(npc_id);
+                sub_map_ids.push(map_id);
+            }
+            let count = rd.read_i16().unwrap_or(0);
+            let mut sub_counts = Vec::with_capacity(n);
+            for _ in 0..n {
+                sub_counts.push(rd.read_i16().unwrap_or(-1));
+            }
+            st.task = TaskState {
+                task_id,
+                index,
+                name,
+                detail,
+                sub_names,
+                sub_npc_ids,
+                sub_map_ids,
+                sub_counts,
+                count,
+            };
+        }
+        41 => {
+            st.task.index += 1;
+            st.task.count = 0;
+        }
+        43 => {
+            st.task.count = rd.read_i16()?;
+        }
+        46 => {
+            let rx = rd.read_i16()?;
+            let ry = rd.read_i16()?;
+            st.cx = rx;
+            st.cy = ry;
+            st.cx_send = rx;
+            st.cy_send = ry;
+            st.reset_point_count += 1;
+            st.last_reset_point_ms = now_ms;
+        }
+        38 => {
+            let npc_id = rd.read_i16()?;
+            let text = rd.read_utf()?;
+            st.popup_text = Some((npc_id, text));
+        }
+        32 => {
+            let npc_id = rd.read_i16()?;
+            let chat = rd.read_utf()?;
+            let n = rd.read_u8()? as usize;
+            let mut opts = Vec::with_capacity(n);
+            for _ in 0..n {
+                opts.push(rd.read_utf()?);
+            }
+            st.menu = Some(MenuState {
+                npc_id,
+                chat,
+                options: opts,
+                sub_options: Vec::new(),
+                is_magic_tree: false,
+                use_cmd22: false,
+            });
+        }
+        33 => {
+            let mut opts = Vec::new();
+            let mut sub_options: Vec<Vec<String>> = Vec::new();
+            while rd.remaining() >= 2 {
+                if let Ok(s) = rd.read_utf() {
+                    opts.push(s);
+                    sub_options.push(Vec::new());
+                } else {
+                    break;
+                }
+            }
+            if st.last_opened_npc_id >= 0 {
+                for row in world.npc_menus(st.last_opened_npc_id as i8) {
+                    if let Some((head, tail)) = row.split_first() {
+                        opts.push(head.clone());
+                        sub_options.push(tail.to_vec());
+                    }
+                }
+            }
+            if !opts.is_empty() && st.last_opened_npc_id >= 0 {
+                st.menu = Some(MenuState {
+                    npc_id: st.last_opened_npc_id,
+                    chat: String::new(),
+                    options: opts,
+                    sub_options,
+                    is_magic_tree: false,
+                    use_cmd22: true,
+                });
+            }
+        }
+        -125 => {
+            let title = rd.read_utf()?;
+            let n = rd.read_u8()? as usize;
+            let mut fields = Vec::with_capacity(n);
+            for _ in 0..n {
+                let fname = rd.read_utf()?;
+                let _ftype = rd.read_i8()?;
+                fields.push(fname);
+            }
+            st.client_input = Some(ClientInputState { title, fields });
+        }
+        -85 => {
+            let sub = rd.read_i8()?;
+            if sub == 0 {
+                let len = rd.read_u16()? as usize;
+                let png = rd.read_bytes(len)?.to_vec();
+                st.captcha_seq = st.captcha_seq.wrapping_add(1).max(1);
+                st.captcha = Some(CaptchaState {
+                    png_bytes: png,
+                    challenge: rd.read_utf().unwrap_or_default(),
+                    seq: st.captcha_seq,
+                });
+                st.captcha_verdict = None;
+                st.captcha_answer_started_seq = 0;
+                st.captcha_answer_sent_seq = 0;
+            } else if sub == 1 || sub == 2 {
+                if st.captcha.is_some() {
+                    st.captcha_verdict = Some((sub, now_ms));
+                }
+                if sub == 2 {
+                    st.captcha = None;
+                }
+            }
+        }
+        -113 => {
+            let mut arr = [-1i8; 10];
+            for slot in &mut arr {
+                if let Ok(v) = rd.read_i8() {
+                    *slot = v;
+                } else {
+                    break;
+                }
+            }
+            st.key_skill = arr;
+            st.key_skill_loaded = true;
+        }
+        -111 => replies.push(tx::image_source_ack()),
+        122 => {
+            let secs = rd.read_i16().unwrap_or(0);
+            if secs > 0 {
+                st.login_retry_after_ms = now_ms + (secs as i64) * 1000 + 1200;
+                st.last_dialog = Some(format!("Xin chờ {}s", secs));
+            }
+        }
+        -110 => {
+            if rd.read_i8()? == 1 {
+                let _id = rd.read_i32()?;
+                replies.push(tx::send_server_data_empty(-1));
+            }
+        }
+        29 => {
+            let n = rd.read_u8()? as usize;
+            st.zones.clear();
+            for _ in 0..n {
+                let zid = rd.read_i8()?;
+                let _pts = rd.read_i8()?;
+                let num_p = rd.read_i8()?;
+                let max_p = rd.read_i8()?;
+                if rd.read_i8()? == 1 {
+                    let _ = rd.read_utf()?;
+                    let _ = rd.read_i32()?;
+                    let _ = rd.read_utf()?;
+                    let _ = rd.read_i32()?;
+                }
+                st.zones.push(ZoneEntry {
+                    zone_id: zid,
+                    num_players: num_p,
+                    max_players: max_p,
+                });
+            }
+            st.zones_updated_ms = now_ms;
+        }
+        -3 => {
+            let kind = rd.read_i8()?;
+            let delta = rd.read_i32()? as i64;
+            if kind == 0 || kind == 2 {
+                st.power += delta;
+                if delta > 0 {
+                    st.gained_power_accum = st.gained_power_accum.saturating_add(delta);
+                }
+            }
+            if kind == 1 || kind == 2 {
+                st.potential += delta;
+                if delta > 0 {
+                    st.gained_potential_accum = st.gained_potential_accum.saturating_add(delta);
+                }
+            }
+            if delta > 0 {
+                st.last_exp_ms = now_ms;
+                st.last_power_seen = st.power;
+            }
+        }
+        -4 | 54 => handle_other_attack_packet(pkt.cmd, &mut rd, st, now_ms)?,
+        -9 | 45 => handle_mob_hp_or_miss(pkt.cmd, &mut rd, st, world, now_ms)?,
+        -12 => handle_mob_die(&mut rd, st, world, now_ms)?,
+        74 => handle_mob_change_drop(&mut rd, st, world, now_ms)?,
+        -14 => handle_player_drop(&mut rd, st)?,
+        -13 => {
+            let idx = rd.read_u8()? as usize;
+            let _sys = rd.read_i8()?;
+            let lvl_boss = rd.read_i8()?;
+            let hp = rd.read_i64()?;
+            if let Some(m) = st.mobs.get_mut(idx) {
+                m.level_boss = lvl_boss;
+                m.x = m.x_first;
+                m.y = m.y_first;
+                m.hp = hp;
+                m.max_hp = hp;
+                m.status = 5;
+                m.is_die = false;
+            }
+        }
+        -11 => {
+            let _idx = rd.read_u8()?;
+            let dmg_hp = rd.read_i64()?;
+            let dmg_mp = rd.read_i64().unwrap_or(0);
+            st.hp = (st.hp - dmg_hp).max(1);
+            st.mp = (st.mp - dmg_mp).max(0);
+        }
+        68 => {
+            let imid = rd.read_i16()?;
+            let tid = rd.read_i16()?;
+            let x = rd.read_i16()?;
+            let y = rd.read_i16()?;
+            let pid = rd.read_i32()?;
+            if pid == -2 {
+                let _ = rd.read_i16();
+            }
+            if !st.items.iter().any(|i| i.item_map_id == imid) {
+                st.items.push(ItemMapState {
+                    item_map_id: imid,
+                    template_id: tid,
+                    x,
+                    y,
+                    player_id: pid,
+                });
+            }
+        }
+        -20 => handle_my_pick_item(&mut rd, st, world)?,
+        -19 => {
+            let imid = rd.read_i16()?;
+            let _picker_cid = rd.read_i32().ok();
+            st.items.retain(|i| i.item_map_id != imid);
+        }
+        -18 => {
+            let bag_idx = rd.read_u8()? as usize;
+            let imid = rd.read_i16()?;
+            let x_end = rd.read_i16()?;
+            let y_end = rd.read_i16()?;
+            if let Some(slot) = st.bag.get_mut(bag_idx) {
+                if let Some(dropped) = slot.take() {
+                    if !st.items.iter().any(|i| i.item_map_id == imid) {
+                        st.items.push(ItemMapState {
+                            item_map_id: imid,
+                            template_id: dropped.template_id,
+                            x: x_end,
+                            y: y_end,
+                            player_id: st.char_id,
+                        });
+                    }
+                }
+            }
+        }
+        -21 => {
+            let imid = rd.read_i16()?;
+            st.items.retain(|i| i.item_map_id != imid);
+        }
+        -5 => {
+            let cid = rd.read_i32()?;
+            let clan_id = rd.read_i32()?;
+            if let Ok(oc) = parse_other_char(cid, clan_id, &mut rd, &mut st.other_parts) {
+                st.other_flags.insert(cid, oc.c_flag);
+                if let Some(ex) = st.others.iter_mut().find(|c| c.char_id == cid) {
+                    *ex = oc;
+                } else {
+                    st.others.push(oc);
+                }
+            }
+        }
+        -6 => {
+            let cid = rd.read_i32()?;
+            st.others.retain(|c| c.char_id != cid);
+            st.other_parts.remove(&cid);
+        }
+        -7 => {
+            let cid = rd.read_i32()?;
+            let nx = rd.read_i16()?;
+            let ny = rd.read_i16()?;
+            if let Some(c) = st.others.iter_mut().find(|c| c.char_id == cid) {
+                c.x = nx;
+                c.y = ny;
+            }
+        }
+        56 => {
+            let (cid, hp) = (rd.read_i32()?, rd.read_i64()?);
+            if cid == st.char_id {
+                st.hp = hp;
+                if hp > 0 {
+                    st.is_die = false;
+                }
+            } else if let Some(c) = st.others.iter_mut().find(|c| c.char_id == cid) {
+                c.hp = hp;
+                if hp <= 0 {
+                    c.is_die = true;
+                }
+            }
+        }
+        -17 => {
+            if !st.is_die {
+                st.deaths = st.deaths.saturating_add(1);
+            }
+            st.is_die = true;
+            st.hp = 0;
+        }
+        -16 => st.is_die = false,
+        -69 => st.max_stamina = rd.read_i16()?,
+        -68 => st.stamina = rd.read_i16()?,
+        6 => {
+            let new_xu = rd.read_i64()?;
+            if st.in_world() && new_xu > st.xu {
+                st.gained_gold_accum = st.gained_gold_accum.saturating_add(new_xu - st.xu);
+            }
+            st.xu = new_xu;
+            st.luong = rd.read_i32()?;
+            st.luong_khoa = rd.read_i32()?;
+        }
+        _ => {}
+    }
+    Ok(())
+}
