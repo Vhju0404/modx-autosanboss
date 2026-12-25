@@ -9,7 +9,7 @@ use crate::manager::boss_coord::{
     compute_target_inside, ActiveHunt, BossCoordinator, OnlineAccountInfo, ReconcileOutput,
     ZoneScanState, ZoneSlot, ASSIGN_TIMEOUT_MS, DEFAULT_SWEEP_ZONES,
 };
-use crate::model::{ActiveCampaignView, ActiveHuntView, AppSettings, RadarEntry};
+use crate::model::{ActiveCampaignView, ActiveHuntView, AppSettings, CampMapSummary, RadarEntry};
 
 impl BossCoordinator {
     /// Reconcile fleet assignments across all servers (called every 500ms and after every Boss event).
@@ -65,12 +65,15 @@ impl BossCoordinator {
         }
         let mut assigned: HashSet<String> = HashSet::new();
 
-        // 4. Scouts always stand watch on wait_map_id
-        for a in online {
-            if a.role == "scout" {
-                assigned.insert(a.account_id.clone());
-                out.directives.insert(a.account_id.clone(), BossDirective::IdleWait { wait_map_id: settings.wait_map_id });
-                out.battle_roles.insert(a.account_id.clone(), "Canh Sóng".into());
+        // 4. Scouts stand watch on wait_map_id ONLY when Pre-Camp is disabled;
+        //    when Pre-Camp is enabled, scouts join the distinct-zone camp eyes in step 7!
+        if !settings.camp_enabled || settings.camp_map_ids.is_empty() {
+            for a in online {
+                if a.role == "scout" {
+                    assigned.insert(a.account_id.clone());
+                    out.directives.insert(a.account_id.clone(), BossDirective::IdleWait { wait_map_id: settings.wait_map_id });
+                    out.battle_roles.insert(a.account_id.clone(), "Canh Sóng".into());
+                }
             }
         }
 
@@ -229,10 +232,11 @@ impl BossCoordinator {
             }
         }
 
-        // 6. Assign Active Hunts (parallel zone sweep across remaining workers)
+        // 6. Assign Active Hunts (parallel zone sweep across remaining workers;
+        //    workers already camping `hunt.map_id` get FIRST slices -> <1s cmd=21!)
         for hunt in &mut self.hunts {
             let Some(peers) = by_server.get(&hunt.server_id) else { continue };
-            let workers: Vec<&OnlineAccountInfo> = peers
+            let mut workers: Vec<&OnlineAccountInfo> = peers
                 .iter()
                 .copied()
                 .filter(|p| {
@@ -244,6 +248,16 @@ impl BossCoordinator {
             if workers.is_empty() {
                 continue;
             }
+            workers.sort_by_key(|p| {
+                let loc_rank = if p.map_id == hunt.map_id as i32 {
+                    0u8
+                } else if p.map_id >= 0 && settings.camp_map_ids.contains(&(p.map_id as u16)) {
+                    1u8
+                } else {
+                    2u8
+                };
+                (loc_rank, p.account_id.clone())
+            });
             let worker_set: HashSet<&str> = workers.iter().map(|w| w.account_id.as_str()).collect();
             for z in &mut hunt.zones {
                 if z.state == ZoneScanState::Assigned {
@@ -298,7 +312,10 @@ impl BossCoordinator {
             }
         }
 
-        // 7. Everyone else -> IdleWait
+        // 7. Pre-Camp distinct-zone distribution for remaining idle workers/scouts
+        self.assign_pre_camp_workers(online, &mut assigned, settings, &mut out);
+
+        // 8. Everyone else -> IdleWait
         for a in online {
             if !assigned.contains(&a.account_id) {
                 out.directives.insert(
@@ -387,7 +404,7 @@ impl BossCoordinator {
         }
     }
 
-    pub fn build_views(&self, settings: &AppSettings, now_ms: i64) -> (Vec<ActiveHuntView>, Vec<ActiveCampaignView>, Vec<RadarEntry>) {
+    pub fn build_views(&self, settings: &AppSettings, now_ms: i64) -> (Vec<ActiveHuntView>, Vec<ActiveCampaignView>, Vec<CampMapSummary>, Vec<RadarEntry>) {
         let hunts = self
             .hunts
             .iter()
@@ -460,6 +477,6 @@ impl BossCoordinator {
             })
             .collect();
 
-        (hunts, campaigns, self.radar.iter().cloned().collect())
+        (hunts, campaigns, self.camp_summary.clone(), self.radar.iter().cloned().collect())
     }
 }

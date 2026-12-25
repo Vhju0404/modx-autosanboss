@@ -508,41 +508,48 @@ impl Navigator {
         out: &mut Vec<Packet>,
     ) {
         if let Some(menu) = st.menu.clone() {
-            if now_ms - self.last_npc_ms < 260 {
-                return;
-            }
-            self.last_npc_ms = now_ms;
-            let mut pick: Option<i8> = None;
-            for hint in edge.menu_hints {
-                if let Some((idx, _)) = menu.options.iter().enumerate().find(|(_, opt)| fold_vi(opt).contains(hint)) {
-                    pick = Some(idx as i8);
-                    break;
-                }
-            }
-            if pick.is_none() && menu.options.len() == 1 && fold_vi(&menu.options[0]) == "ok" {
-                pick = Some(0);
-            }
-            if pick.is_none() {
-                let fb = edge.fallback_for_step(self.npc_menu_step);
-                if fb >= 0 && (fb as usize) < menu.options.len() {
-                    pick = Some(fb);
-                }
-            }
-            if let Some(sel) = pick {
-                st.menu = None;
-                self.npc_menu_step = self.npc_menu_step.saturating_add(1);
-                self.menu_opened_ms = now_ms;
-                out.push(if menu.use_cmd22 {
-                    tx::menu(menu.npc_id as i8, sel, 0)
-                } else {
-                    tx::confirm_menu(menu.npc_id, sel)
-                });
-            } else {
+            if menu.npc_id >= 0 && menu.npc_id != edge.npc_id {
+                // Clear stale menu opened by another NPC (Santa/Chest/BeanTree) so we never click wrong menu!
                 st.menu = None;
                 self.menu_opened_ms = 0;
                 self.npc_menu_step = 0;
+            } else {
+                if now_ms - self.last_npc_ms < 260 {
+                    return;
+                }
+                self.last_npc_ms = now_ms;
+                let mut pick: Option<i8> = None;
+                for hint in edge.menu_hints {
+                    if let Some((idx, _)) = menu.options.iter().enumerate().find(|(_, opt)| fold_vi(opt).contains(hint)) {
+                        pick = Some(idx as i8);
+                        break;
+                    }
+                }
+                if pick.is_none() && menu.options.len() == 1 && fold_vi(&menu.options[0]) == "ok" {
+                    pick = Some(0);
+                }
+                if pick.is_none() {
+                    let fb = edge.fallback_for_step(self.npc_menu_step);
+                    if fb >= 0 && (fb as usize) < menu.options.len() {
+                        pick = Some(fb);
+                    }
+                }
+                if let Some(sel) = pick {
+                    st.menu = None;
+                    self.npc_menu_step = self.npc_menu_step.saturating_add(1);
+                    self.menu_opened_ms = now_ms;
+                    out.push(if menu.use_cmd22 {
+                        tx::menu(menu.npc_id as i8, sel, 0)
+                    } else {
+                        tx::confirm_menu(menu.npc_id, sel)
+                    });
+                } else {
+                    st.menu = None;
+                    self.menu_opened_ms = 0;
+                    self.npc_menu_step = 0;
+                }
+                return;
             }
-            return;
         }
 
         if self.menu_opened_ms > 0 && now_ms - self.menu_opened_ms >= 1600 {

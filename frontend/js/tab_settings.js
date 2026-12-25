@@ -6,11 +6,14 @@
   SB.initSettings = function () {
     var cfg = SB.state.settings || {};
     document.getElementById('set-wait-map').innerHTML = SB.buildMapOptions(true, cfg.wait_map_id);
+    document.getElementById('camp-add-map').innerHTML = SB.buildMapOptions(false, 79);
     fillSettingsForm(cfg);
     renderPresets();
     renderCustomBosses();
 
     document.getElementById('btn-save-settings').addEventListener('click', saveSettingsFromForm);
+    var saveCampBtn = document.getElementById('btn-save-camp');
+    if (saveCampBtn) saveCampBtn.addEventListener('click', saveSettingsFromForm);
     document.getElementById('btn-add-custom-boss').addEventListener('click', addCustomBoss);
     document.getElementById('btn-skills-auto').addEventListener('click', function () {
       draftSkills = {};
@@ -22,7 +25,78 @@
       for (var i = 0; i < preset.length; i++) draftSkills[preset[i]] = true;
       renderSkillCombo();
     });
+    initCampControls();
   };
+
+  function parseCampMapIds(raw) {
+    var parts = String(raw || '').split(',');
+    var seen = {};
+    var out = [];
+    for (var i = 0; i < parts.length; i++) {
+      var n = parseInt(parts[i].trim(), 10);
+      if (!isNaN(n) && n >= 0 && n <= 250 && !seen[n]) {
+        seen[n] = true;
+        out.push(n);
+        if (out.length >= 16) break;
+      }
+    }
+    return out;
+  }
+
+  function renderCampPreview() {
+    var inp = document.getElementById('set-camp-maps');
+    var box = document.getElementById('camp-maps-preview');
+    if (!inp || !box) return;
+    var ids = parseCampMapIds(inp.value);
+    if (!ids.length) {
+      box.innerHTML = '<span class="muted">Chưa chọn map Camp sẵn (chọn nhanh ở trên hoặc thêm từng map).</span>';
+      return;
+    }
+    var html = '';
+    for (var i = 0; i < ids.length; i++) {
+      html += '<button type="button" class="camp-tag" data-rm-camp="' + ids[i] + '" title="Bấm để bỏ M' + ids[i] + '">M' + ids[i] + ' · ' + SB.esc(SB.mapName(ids[i])) + ' ✕</button>';
+    }
+    box.innerHTML = html;
+    var tags = box.querySelectorAll('[data-rm-camp]');
+    for (var j = 0; j < tags.length; j++) {
+      tags[j].addEventListener('click', function () {
+        var rm = parseInt(this.getAttribute('data-rm-camp'), 10);
+        var cur = parseCampMapIds(inp.value).filter(function (x) { return x !== rm; });
+        inp.value = cur.join(', ');
+        renderCampPreview();
+      });
+    }
+  }
+
+  function initCampControls() {
+    var inp = document.getElementById('set-camp-maps');
+    if (inp) inp.addEventListener('input', renderCampPreview);
+
+    var addBtn = document.getElementById('btn-camp-add');
+    if (addBtn) {
+      addBtn.addEventListener('click', function () {
+        var sel = document.getElementById('camp-add-map');
+        var mid = parseInt(sel.value, 10);
+        if (isNaN(mid)) return;
+        var cur = parseCampMapIds(inp.value);
+        if (cur.indexOf(mid) === -1 && cur.length < 16) cur.push(mid);
+        inp.value = cur.join(', ');
+        document.getElementById('set-camp-enabled').checked = true;
+        renderCampPreview();
+      });
+    }
+
+    var pBtns = document.querySelectorAll('[data-camp-preset]');
+    for (var i = 0; i < pBtns.length; i++) {
+      pBtns[i].addEventListener('click', function () {
+        var raw = this.getAttribute('data-camp-preset') || '';
+        var ids = parseCampMapIds(raw);
+        inp.value = ids.join(', ');
+        document.getElementById('set-camp-enabled').checked = ids.length > 0;
+        renderCampPreview();
+      });
+    }
+  }
 
   function setDraftSkillsFromList(arr) {
     draftSkills = {};
@@ -102,6 +176,9 @@
     document.getElementById('set-only-notify').checked = !!cfg.only_notify_bosses;
     document.getElementById('set-active-watch').checked = !!cfg.active_watch_enabled;
     document.getElementById('set-watch-interval').value = cfg.active_watch_interval_sec || 90;
+    document.getElementById('set-camp-enabled').checked = !!cfg.camp_enabled;
+    document.getElementById('set-camp-maps').value = (cfg.camp_map_ids || []).join(', ');
+    renderCampPreview();
   }
 
   function renderPresets() {
@@ -186,6 +263,8 @@
     cfg.only_notify_bosses = document.getElementById('set-only-notify').checked;
     cfg.active_watch_enabled = document.getElementById('set-active-watch').checked;
     cfg.active_watch_interval_sec = parseInt(document.getElementById('set-watch-interval').value, 10) || 90;
+    cfg.camp_enabled = document.getElementById('set-camp-enabled').checked;
+    cfg.camp_map_ids = parseCampMapIds(document.getElementById('set-camp-maps').value);
 
     var chks = document.querySelectorAll('#preset-list .preset-chk');
     var nextPresets = [];

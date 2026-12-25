@@ -1,3 +1,4 @@
+pub mod boss_camp;
 pub mod boss_coord;
 pub mod boss_reconcile;
 pub mod events;
@@ -344,10 +345,11 @@ impl Manager {
         }
         drop(rts);
 
-        let (hunts, campaigns, radar) = self.coord.lock().unwrap().build_views(&cfg, now_unix_ms());
+        let (hunts, campaigns, camp_summary, radar) = self.coord.lock().unwrap().build_views(&cfg, now_unix_ms());
         let fleet = FleetBossSnapshot {
             hunts,
             campaigns,
+            camp_summary,
             radar,
             total_online,
             total_visible,

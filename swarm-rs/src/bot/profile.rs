@@ -8,6 +8,22 @@ pub enum BossDirective {
         #[serde(default = "neg_one_i32")]
         wait_map_id: i32,
     },
+    /// Pre-Camp a user-chosen map in a strictly distinct zone (`zone_id`, avoiding teammates in `avoid_zones`).
+    /// Emits `CampBossSpotted` at 0ms the instant any matching Boss appears in sight (no `cmd=93` required!).
+    CampZone {
+        map_id: u16,
+        zone_id: i8,
+        #[serde(default)]
+        avoid_zones: Vec<i8>,
+        #[serde(default)]
+        target_names: Vec<String>,
+        #[serde(default = "bool_true")]
+        keep_safe_corner: bool,
+        #[serde(default = "bool_true")]
+        use_shield: bool,
+        #[serde(default = "bool_true")]
+        eat_bean: bool,
+    },
     /// Sweep assigned zones in `map_id`, reporting `found` / `empty` / `full` per zone.
     SweepZones {
         hunt_id: String,
@@ -170,6 +186,13 @@ pub enum BossOutboundEvent {
         camp_id: String,
         map_id: u16,
         zone_id: i8,
+    },
+    CampBossSpotted {
+        map_id: u16,
+        zone_id: i8,
+        bosses: Vec<BossSighting>,
+        num_players: i8,
+        max_players: i8,
     },
     MapUnreachable {
         map_id: u16,

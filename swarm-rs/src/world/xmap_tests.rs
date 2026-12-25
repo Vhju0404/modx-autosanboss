@@ -271,3 +271,60 @@ fn side_portal_ceiling_y24_descends_to_target_before_request_change_map() {
     }
     assert!(fired, "must fire request_change_map once descended to target Y");
 }
+
+#[test]
+fn cui_nv_kuku_picks_dong_y_and_step_npc_clears_stale_menu() {
+    let graph = MapGraph::nro_default();
+    let world = SharedWorld::load(Path::new("."));
+    let pen = HashMap::new();
+
+    // 1. NV Kuku (task_id=23, no Cold): Cui returns ["Đồng ý", "Từ chối", "Đến chỗ\nKuku\n5 ngọc"]
+    let route = graph.find_path_with_task(19, 68, 2, 23, &pen, 1000).expect("19->68 path");
+    assert_eq!(route[0].npc_id, 12);
+    assert_eq!(route[0].fallback_for_step(0), -1, "must NEVER fallback to index 1 (Tu choi)");
+
+    let mut st = SessionState::default();
+    st.map_id = 19;
+    st.gender = 2;
+    st.task.task_id = 23;
+    st.cx = 300;
+    st.cy = 336;
+    st.npcs.push(crate::state::NpcState {
+        template_id: 12,
+        x: 300,
+        y: 336,
+        status: 1,
+    });
+    // Seed a STALE menu from Santa (npc_id = 39) — step_npc MUST clear it and open Cui (12)!
+    st.menu = Some(crate::state::MenuState {
+        npc_id: 39,
+        chat: String::new(),
+        options: vec!["Cửa hàng".into(), "Nhập mã".into()],
+        sub_options: Vec::new(),
+        is_magic_tree: false,
+        use_cmd22: false,
+    });
+    let mut nav = Navigator::default();
+    nav.goto(68, 19);
+    let pkts1 = nav.tick(&mut st, &graph, &world, 1000);
+    assert!(
+        pkts1.iter().any(|p| p.cmd == 33),
+        "must clear stale npc=39 menu and open Cui (cmd 33), got {:?}",
+        pkts1.iter().map(|p| p.cmd).collect::<Vec<_>>()
+    );
+    assert!(!pkts1.iter().any(|p| p.cmd == 32), "must NEVER confirm stale npc=39 menu");
+
+    // Now Cui (12) replies with NV Kuku menu -> must pick index 0 ("Đồng ý")!
+    st.menu = Some(crate::state::MenuState {
+        npc_id: 12,
+        chat: String::new(),
+        options: vec!["Đồng ý".into(), "Từ chối".into(), "Đến chỗ\nKuku\n5 ngọc".into()],
+        sub_options: Vec::new(),
+        is_magic_tree: false,
+        use_cmd22: false,
+    });
+    let pkts2 = nav.tick(&mut st, &graph, &world, 2000);
+    let confirm = pkts2.iter().find(|p| p.cmd == 32).expect("confirm Cui menu");
+    // cmd 32 payload = [npc_id: i16 BE (2 bytes), select: i8 (1 byte)]
+    assert_eq!(confirm.data, vec![0, 12, 0], "must pick index 0 (Dong y), NOT index 1 (Tu choi) or 2 (5 ngoc)");
+}

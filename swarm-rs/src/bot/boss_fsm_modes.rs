@@ -397,6 +397,124 @@ impl BotFsm {
             zone_id,
         });
     }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn tick_camp_zone(
+        &mut self,
+        st: &mut SessionState,
+        world: &Arc<SharedWorld>,
+        graph: &Arc<MapGraph>,
+        map_id: u16,
+        zone_id: i8,
+        avoid_zones: &[i8],
+        target_names: &[String],
+        keep_safe_corner: bool,
+        use_shield: bool,
+        eat_bean: bool,
+        now_ms: i64,
+        out_pkts: &mut Vec<Packet>,
+    ) {
+        if !self.ensure_on_map(st, world, graph, map_id, now_ms, out_pkts) {
+            return;
+        }
+        if !is_offline_map(map_id) {
+            if self.last_zone_list_req_ms == 0 || now_ms - self.last_zone_list_req_ms >= 6_000 {
+                self.last_zone_list_req_ms = now_ms;
+                out_pkts.push(tx::open_ui_zone());
+            }
+            let desired_z = pick_distinct_camp_zone(st, zone_id, avoid_zones);
+            if st.zone_id != desired_z {
+                if self.last_zone_req_ms == 0 || now_ms - self.last_zone_req_ms >= 2_000 {
+                    self.last_zone_req_ms = now_ms;
+                    out_pkts.push(tx::request_change_zone(desired_z));
+                }
+                self.set_state("CampMove", &format!("🏕️ Tách khu Camp M{} → K{}", map_id, desired_z));
+                return;
+            }
+        }
+        if eat_bean {
+            let _ = try_eat_bean(
+                st,
+                world,
+                self.profile.eat_bean_hp_pct,
+                self.profile.eat_bean_mp_pct,
+                &mut self.last_bean_ms,
+                now_ms,
+                out_pkts,
+            );
+        }
+        if use_shield {
+            let _ = try_survival_buffs(st, world, true, &[], &mut self.last_buff_ms, now_ms, out_pkts);
+        }
+        if keep_safe_corner {
+            let (sx, sy) = compute_safe_corner(st, target_names);
+            let _ = step_move_to(st, &mut self.last_move_ms, sx, sy, false, now_ms, out_pkts);
+        }
+
+        // Instant 0ms visual Boss detection — no waiting for `cmd=93`!
+        let bosses = collect_matching_bosses(st, target_names);
+        let (np, mp) = current_zone_counts(st);
+        if !bosses.is_empty() {
+            if self.last_camp_spot_emit_ms == 0 || now_ms - self.last_camp_spot_emit_ms >= 1_500 {
+                self.last_camp_spot_emit_ms = now_ms;
+                self.outbound.push(BossOutboundEvent::CampBossSpotted {
+                    map_id,
+                    zone_id: st.zone_id,
+                    bosses: bosses.clone(),
+                    num_players: np,
+                    max_players: mp,
+                });
+            }
+            let b0 = &bosses[0];
+            self.set_state(
+                "CampSpotted",
+                &format!("🎯 Thấy {} tại M{} K{}! Đang gọi dàn...", b0.name, map_id, st.zone_id),
+            );
+            return;
+        }
+        self.set_state(
+            "CampZone",
+            &format!("🏕️ Camp M{} K{} ({}/{}) · Trực Boss 0ms", map_id, st.zone_id, np, mp),
+        );
+    }
+}
+
+/// Pick the assigned camp zone unless full, otherwise the lowest non-full zone not occupied by teammates.
+fn pick_distinct_camp_zone(st: &SessionState, preferred: i8, avoid: &[i8]) -> i8 {
+    let pref_full = st
+        .zones
+        .iter()
+        .find(|z| z.zone_id == preferred)
+        .map(|z| z.num_players >= z.max_players.max(15))
+        .unwrap_or(false);
+    if !pref_full && !avoid.contains(&preferred) {
+        return preferred;
+    }
+    if !avoid.contains(&st.zone_id) {
+        let cur_full = st
+            .zones
+            .iter()
+            .find(|z| z.zone_id == st.zone_id)
+            .map(|z| z.num_players >= z.max_players.max(15))
+            .unwrap_or(false);
+        if !cur_full && st.zone_id >= 0 {
+            return st.zone_id;
+        }
+    }
+    if let Some(alt) = st
+        .zones
+        .iter()
+        .filter(|z| z.zone_id >= 0 && !avoid.contains(&z.zone_id) && z.num_players < z.max_players.max(15))
+        .min_by_key(|z| (z.num_players, z.zone_id))
+    {
+        return alt.zone_id;
+    }
+    for cand in 0..=20i8 {
+        if !avoid.contains(&cand) {
+            return cand;
+        }
+    }
+    preferred.max(0)
 }
 
 fn current_zone_counts(st: &SessionState) -> (i8, i8) {

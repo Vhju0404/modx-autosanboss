@@ -78,9 +78,19 @@ pub struct AccountRow {
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct CampMapSummary {
+    pub server_id: String,
+    pub map_id: u16,
+    pub map_name: String,
+    pub accounts_count: usize,
+    pub zones: Vec<i8>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct FleetBossSnapshot {
     pub hunts: Vec<ActiveHuntView>,
     pub campaigns: Vec<ActiveCampaignView>,
+    pub camp_summary: Vec<CampMapSummary>,
     pub radar: Vec<RadarEntry>,
     pub total_online: usize,
     pub total_visible: usize,

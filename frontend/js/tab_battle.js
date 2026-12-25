@@ -64,10 +64,43 @@
     }
 
     var fl = SB.state.fleet || {};
+    renderCampStatus(fl.camp_summary || [], cfg);
     renderHunts(fl.hunts || []);
     renderCampaigns(fl.campaigns || []);
     renderRadar(fl.radar || []);
   };
+
+  function renderCampStatus(list, cfg) {
+    var box = document.getElementById('camp-status-bar');
+    if (!box || box.matches(':active')) return;
+    var mapIds = (cfg && cfg.camp_map_ids) || [];
+    if (!cfg || !cfg.camp_enabled || !mapIds.length) {
+      box.innerHTML = '';
+      return;
+    }
+    if (!list.length) {
+      var names = [];
+      for (var i = 0; i < mapIds.length; i++) names.push('M' + mapIds[i]);
+      box.innerHTML = '<div class="camp-bar"><div class="head-inline">'
+        + '<span class="chip chip-info">🏕️ PRE-CAMP SẴN SÀNG</span>'
+        + '<span class="muted">Đã chọn ' + mapIds.length + ' map (' + SB.esc(names.join(', ')) + ') · Khởi chạy dàn acc để tự chia map &amp; tách khu riêng.</span>'
+        + '</div></div>';
+      return;
+    }
+    var pills = '';
+    for (var j = 0; j < list.length; j++) {
+      var item = list[j];
+      var zList = [];
+      for (var k = 0; k < (item.zones || []).length; k++) zList.push('K' + item.zones[k]);
+      pills += '<span class="chip chip-ok">' + SB.esc(item.server_id.toUpperCase())
+        + ' · M' + item.map_id + ' (' + SB.esc(item.map_name) + '): '
+        + item.accounts_count + ' acc [' + SB.esc(zList.join(', ')) + ']</span>';
+    }
+    box.innerHTML = '<div class="camp-bar"><div class="head-inline">'
+      + '<span class="chip chip-info">🏕️ ĐANG CAMP TÁCH KHU (0ms)</span>'
+      + pills
+      + '</div></div>';
+  }
 
   function renderHunts(hunts) {
     var box = document.getElementById('active-hunts-box');

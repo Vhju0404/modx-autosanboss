@@ -48,6 +48,7 @@ pub struct BotFsm {
     pub(crate) last_bean_ms: i64,
     pub(crate) last_revive_ms: i64,
     pub(crate) last_boss_seen_ms: i64,
+    pub(crate) last_camp_spot_emit_ms: i64,
     pub(crate) last_unreachable_key: (u16, i16),
 }
 
@@ -80,6 +81,7 @@ impl BotFsm {
             last_bean_ms: 0,
             last_revive_ms: 0,
             last_boss_seen_ms: 0,
+            last_camp_spot_emit_ms: 0,
             last_unreachable_key: (0, -1),
         }
     }
@@ -98,6 +100,10 @@ impl BotFsm {
                 BossDirective::SweepZones { hunt_id: a, map_id: ma, zones: za, .. },
                 BossDirective::SweepZones { hunt_id: b, map_id: mb, zones: zb, .. },
             ) => a == b && ma == mb && za == zb,
+            (
+                BossDirective::CampZone { map_id: ma, zone_id: za, .. },
+                BossDirective::CampZone { map_id: mb, zone_id: zb, .. },
+            ) => ma == mb && za == zb,
             _ => false,
         };
         self.directive = dir;
@@ -195,6 +201,30 @@ impl BotFsm {
         match dir {
             BossDirective::IdleWait { wait_map_id } => {
                 self.tick_idle_wait(st, world, graph, wait_map_id, now_ms, out_pkts);
+            }
+            BossDirective::CampZone {
+                map_id,
+                zone_id,
+                avoid_zones,
+                target_names,
+                keep_safe_corner,
+                use_shield,
+                eat_bean,
+            } => {
+                self.tick_camp_zone(
+                    st,
+                    world,
+                    graph,
+                    map_id,
+                    zone_id,
+                    &avoid_zones,
+                    &target_names,
+                    keep_safe_corner,
+                    use_shield,
+                    eat_bean,
+                    now_ms,
+                    out_pkts,
+                );
             }
             BossDirective::SweepZones { hunt_id, map_id, zones, target_names, group_id } => {
                 self.tick_sweep(st, world, graph, &hunt_id, map_id, &zones, &target_names, &group_id, now_ms, out_pkts);

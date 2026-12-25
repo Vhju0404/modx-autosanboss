@@ -261,6 +261,27 @@ impl Manager {
                 self.reconcile_fleet();
                 self.emit_sse_pulse();
             }
+            BossOutboundEvent::CampBossSpotted {
+                map_id,
+                zone_id,
+                bosses,
+                num_players,
+                max_players,
+            } => {
+                let out = self.coord.lock().unwrap().on_camp_boss_spotted(
+                    &acc.server_id,
+                    map_id,
+                    zone_id,
+                    bosses,
+                    num_players,
+                    max_players,
+                    &cfg,
+                    now_ms,
+                );
+                self.apply_reconcile_output(out);
+                self.reconcile_fleet();
+                self.emit_sse_pulse();
+            }
             BossOutboundEvent::Log { level, message } => {
                 self.add_log(&level, &acc.username, &message);
             }

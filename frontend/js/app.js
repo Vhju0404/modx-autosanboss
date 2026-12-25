@@ -3,7 +3,7 @@
   var SB = (window.SB = window.SB || {});
 
   SB.state = {
-    version: '1.0.0',
+    version: '1.0.1-test',
     ui_port: 20369,
     hub_port: 20368,
     settings: null,
@@ -11,7 +11,7 @@
     presets: [],
     proxies: [],
     rows: [],
-    fleet: { hunts: [], campaigns: [], radar: [], total_online: 0, total_visible: 0, total_headless: 0, total_ram_mb: 0 },
+    fleet: { hunts: [], campaigns: [], camp_summary: [], radar: [], total_online: 0, total_visible: 0, total_headless: 0, total_ram_mb: 0 },
     logs: [],
     selectedIds: {},
     activeTab: 'battle'
@@ -83,7 +83,10 @@
 
     var modeMap = { lock: '🔒 Kẹp Full Khu', fight: '⚔️ Gom Đấm Boss', radar: '📡 Chỉ Radar' };
     var pxMap = { direct: 'Mạng nhà', rotating: 'Proxy Xoay', static: 'Proxy Tĩnh' };
-    document.getElementById('sb-mode').textContent = 'Mode: ' + (modeMap[cfg.operation_mode] || 'Kẹp Full Khu');
+    var campTxt = (cfg.camp_enabled && cfg.camp_map_ids && cfg.camp_map_ids.length)
+      ? (' · 🏕️ Camp ' + cfg.camp_map_ids.length + ' map')
+      : '';
+    document.getElementById('sb-mode').textContent = 'Mode: ' + (modeMap[cfg.operation_mode] || 'Kẹp Full Khu') + campTxt;
     document.getElementById('sb-proxy').textContent = 'Proxy: ' + (pxMap[cfg.proxy_mode] || 'Mạng nhà');
     document.getElementById('sb-cap').textContent = 'Captcha: ' + (cfg.captcha_api_key ? 'Đã bật' : 'Chưa đặt');
     document.getElementById('sb-ports').textContent = 'Web :' + SB.state.ui_port + ' · Hub :' + SB.state.hub_port;

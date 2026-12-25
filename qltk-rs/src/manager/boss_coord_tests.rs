@@ -26,14 +26,14 @@ fn tdst_fide_ignores_namec_spawn_and_namec_preset_accepts_it() {
 
     // Spawn on Namec M25 (Trạm tàu vũ trụ NM) -> MUST NOT start hunt!
     coord.on_boss_notify("sv7", "spawn", "Số 4", "Trạm tàu vũ trụ", 25, -1, "", "raw", &cfg, 1000);
-    let (hunts, _, radar) = coord.build_views(&cfg, 1000);
+    let (hunts, _, _, radar) = coord.build_views(&cfg, 1000);
     assert!(hunts.is_empty(), "tdst_fide must ignore TDST spawn on Namec M25");
     assert_eq!(radar.len(), 1);
     assert_eq!(radar[0].group_id, "tdst_namec");
 
     // Spawn on Fide M82 (Núi khỉ đen) -> MUST start hunt!
     coord.on_boss_notify("sv7", "spawn", "Số 4", "Núi khỉ đen", 82, -1, "", "raw", &cfg, 2000);
-    let (hunts2, _, _) = coord.build_views(&cfg, 2000);
+    let (hunts2, _, _, _) = coord.build_views(&cfg, 2000);
     assert_eq!(hunts2.len(), 1);
     assert_eq!(hunts2[0].map_id, 82);
     assert_eq!(hunts2[0].group_id, "tdst_fide");
@@ -54,7 +54,7 @@ fn kill_feed_cancels_blind_sweep_but_never_kills_live_locked_campaign() {
     // 2. Active locked campaign with live eyes -> kill-feed of same boss name (e.g. Namec) MUST NOT cancel it!
     let cid = coord.start_manual_campaign("sv7", 82, 5, "lock", "Số 4 Nappa", vec!["so 4".into()], 0, 3000);
     coord.on_boss_notify("sv7", "kill", "Số 4", "", -1, -1, "OtherGuy", "kill", &cfg, 4000);
-    let (_, camps, _) = coord.build_views(&cfg, 4000);
+    let (_, camps, _, _) = coord.build_views(&cfg, 4000);
     assert_eq!(camps.len(), 1);
     assert_eq!(camps[0].camp_id, cid);
 }
@@ -119,7 +119,7 @@ fn sweep_bitmap_terminates_after_1_pass_and_ttl_prevents_infinite_loop() {
         let st = if z == 5 { "full" } else { "empty" };
         coord.on_zone_scan_result(&hid, 80, z, st, vec![], 15, 15, &cfg, 2000 + z as i64 * 100);
     }
-    let (hunts, _, radar) = coord.build_views(&cfg, 5000);
+    let (hunts, _, _, radar) = coord.build_views(&cfg, 5000);
     assert!(hunts.is_empty(), "hunt must close once all zones are empty/full");
     assert_eq!(radar[0].status, "missed");
 
@@ -149,7 +149,7 @@ fn multi_phase_boss_holds_zone_during_phase_grace_and_resets_when_next_phase_spa
 
     // Fide 1 dies -> enters 15s phase grace (campaign stays alive!)
     coord.on_boss_cleared(&cid, 80, 7, &cfg, 10_000);
-    let (_, camps, _) = coord.build_views(&cfg, 12_000);
+    let (_, camps, _, _) = coord.build_views(&cfg, 12_000);
     assert_eq!(camps.len(), 1);
     assert!(camps[0].phase_grace_remaining_sec > 0);
 
@@ -165,4 +165,81 @@ fn multi_phase_boss_holds_zone_during_phase_grace_and_resets_when_next_phase_spa
     coord.on_boss_cleared(&cid, 80, 7, &cfg, 20_000);
     let _ = coord.reconcile(&[], &cfg, 36_000);
     assert!(coord.build_views(&cfg, 36_000).1.is_empty());
+}
+
+#[test]
+fn pre_camp_splits_maps_and_distinct_zones_converges_0ms_on_spot_and_returns_after_clear() {
+    let mut coord = BossCoordinator::default();
+    let mut cfg = AppSettings::default();
+    cfg.enabled_presets = vec!["tdst_fide".into()];
+    cfg.camp_enabled = true;
+    cfg.camp_map_ids = vec![79, 82, 83];
+    cfg.operation_mode = "lock".into();
+    cfg.phase_grace_sec = 0;
+
+    // 6 workers idle at M0 -> MUST split 2-2-2 across M79/M82/M83 with strictly distinct zones per map!
+    let mut fleet: Vec<OnlineAccountInfo> = (1..=6)
+        .map(|i| make_worker(&format!("w{:02}", i), "sv7", 0, 0, false))
+        .collect();
+    let plan1 = coord.reconcile(&fleet, &cfg, 1000);
+
+    let mut per_map: std::collections::HashMap<u16, Vec<i8>> = std::collections::HashMap::new();
+    for (aid, dir) in &plan1.directives {
+        match dir {
+            BossDirective::CampZone { map_id, zone_id, avoid_zones, target_names, .. } => {
+                assert!(!target_names.is_empty(), "TDST Fide target_names must populate for camp map {}", map_id);
+                assert!(!avoid_zones.contains(zone_id), "avoid_zones must exclude own zone for {}", aid);
+                assert_eq!(avoid_zones.len(), 1, "each pair on same map must avoid teammate's zone");
+                per_map.entry(*map_id).or_default().push(*zone_id);
+            }
+            other => panic!("expected CampZone for {}, got {:?}", aid, other),
+        }
+    }
+    assert_eq!(per_map.len(), 3);
+    for mid in [79u16, 82, 83] {
+        let mut zs = per_map[&mid].clone();
+        zs.sort_unstable();
+        assert_eq!(zs, vec![0, 1], "map M{} must have 2 distinct zones [0, 1]", mid);
+    }
+
+    // Move workers into their assigned camp positions
+    for w in &mut fleet {
+        if let Some(BossDirective::CampZone { map_id, zone_id, .. }) = plan1.directives.get(&w.account_id) {
+            w.map_id = *map_id as i32;
+            w.zone_id = *zone_id;
+        }
+    }
+    let (_, _, camp_sum, _) = coord.build_views(&cfg, 1500);
+    assert_eq!(camp_sum.len(), 3);
+
+    // 0ms visual spot at M82 K1 (NO cmd=93!) -> MUST open campaign immediately & converge ALL 6 workers to M82 K1!
+    let spot_out = coord.on_camp_boss_spotted(
+        "sv7",
+        82,
+        1,
+        vec![BossSighting { char_id: 777, name: "Số 4".into(), hp: 1_500_000, max_hp: 1_500_000, x: 400, y: 336 }],
+        3,
+        15,
+        &cfg,
+        2000,
+    );
+    assert!(!spot_out.telegram_alerts.is_empty());
+    let plan2 = coord.reconcile(&fleet, &cfg, 2100);
+    let locked_m82_k1 = plan2
+        .directives
+        .values()
+        .filter(|d| matches!(d, BossDirective::LockZone { map_id: 82, zone_id: 1, .. }))
+        .count();
+    assert_eq!(locked_m82_k1, 6, "all 6 campers must converge to M82 K1 immediately on 0ms spot");
+    let cid = coord.build_views(&cfg, 2100).1[0].camp_id.clone();
+
+    // Boss dies -> campaign closes -> ALL 6 workers automatically return to balanced Pre-Camp!
+    coord.on_boss_cleared(&cid, 82, 1, &cfg, 5000);
+    let plan3 = coord.reconcile(&fleet, &cfg, 5100);
+    let camp_count = plan3
+        .directives
+        .values()
+        .filter(|d| matches!(d, BossDirective::CampZone { .. }))
+        .count();
+    assert_eq!(camp_count, 6, "all 6 workers must disperse back to Pre-Camp after Boss clears");
 }

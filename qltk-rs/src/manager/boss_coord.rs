@@ -13,7 +13,7 @@ use nro_swarm::bot::boss_catalog::{
 };
 use nro_swarm::bot::profile::{BossDirective, BossSighting};
 
-use crate::model::{AppSettings, CustomBossRule, RadarEntry};
+use crate::model::{AppSettings, CampMapSummary, CustomBossRule, RadarEntry};
 
 const MAX_RADAR_ENTRIES: usize = 80;
 const NOTIFY_DEDUPE_MS: i64 = 15_000;
@@ -112,6 +112,7 @@ pub struct BossCoordinator {
     pub(crate) campaigns: Vec<ActiveCampaign>,
     pub(crate) radar: VecDeque<RadarEntry>,
     pub(crate) custom_next_scan_ms: HashMap<String, i64>,
+    pub(crate) camp_summary: Vec<CampMapSummary>,
 }
 
 /// Exact VIP-aware slot capacity formula (SSOT):
@@ -137,14 +138,14 @@ pub fn compute_target_inside(
     cap.saturating_sub(missing_vip + extra).max(1)
 }
 
-struct MatchedRule {
-    group_id: String,
-    group_label: String,
-    target_names: Vec<String>,
-    multi_phase: bool,
+pub(crate) struct MatchedRule {
+    pub(crate) group_id: String,
+    pub(crate) group_label: String,
+    pub(crate) target_names: Vec<String>,
+    pub(crate) multi_phase: bool,
 }
 
-fn match_boss_spawn(boss_name: &str, map_id: i32, settings: &AppSettings) -> Option<MatchedRule> {
+pub(crate) fn match_boss_spawn(boss_name: &str, map_id: i32, settings: &AppSettings) -> Option<MatchedRule> {
     if map_id < 0 {
         return None;
     }
@@ -184,7 +185,7 @@ fn match_boss_spawn(boss_name: &str, map_id: i32, settings: &AppSettings) -> Opt
     None
 }
 
-fn classify_radar_group(boss_name: &str, map_id: i32) -> (String, String) {
+pub(crate) fn classify_radar_group(boss_name: &str, map_id: i32) -> (String, String) {
     if map_id >= 0 {
         let mid = map_id as u16;
         for p in BOSS_PRESETS {
@@ -599,7 +600,7 @@ impl BossCoordinator {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn open_campaign(
+    pub(crate) fn open_campaign(
         &mut self,
         server_id: &str,
         mode: &str,

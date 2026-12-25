@@ -45,5 +45,5 @@ if %ERRORLEVEL%==0 (
     )
 )
 
-echo === HOAN TAT MOD X AUTO SAN BOSS v1.0.0! Mo ModX_HTeam_AutoSanBoss.exe de su dung ===
+echo === HOAN TAT MOD X AUTO SAN BOSS v1.0.1-test! Mo ModX_HTeam_AutoSanBoss.exe de su dung ===
 exit /b 0

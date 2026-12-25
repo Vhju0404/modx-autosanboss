@@ -347,3 +347,52 @@ fn three_planet_combo_respects_selected_skills_and_exact_v250_buff_codes() {
     assert_eq!(b4, Some("Tự Phát Nổ"));
     assert!(out.iter().any(|p| p.cmd == -45 && p.data == vec![7]));
 }
+
+#[test]
+fn camp_zone_separates_from_teammates_and_spots_boss_without_cmd93() {
+    let world = SharedWorld::load(Path::new("."));
+    let graph = Arc::new(MapGraph::nro_default());
+    let mut st = make_test_state(82, 0); // Currently collided on K0 with a teammate!
+    st.zones = vec![
+        ZoneEntry { zone_id: 0, num_players: 4, max_players: 15 },
+        ZoneEntry { zone_id: 1, num_players: 15, max_players: 15 }, // Assigned K1 is FULL!
+        ZoneEntry { zone_id: 2, num_players: 1, max_players: 15 },
+    ];
+
+    let mut fsm = BotFsm::new(BossBotProfile::default());
+    fsm.set_directive(
+        BossDirective::CampZone {
+            map_id: 82,
+            zone_id: 1,
+            avoid_zones: vec![0],
+            target_names: vec!["số 4".into(), "số 3".into()],
+            keep_safe_corner: true,
+            use_shield: false,
+            eat_bean: false,
+        },
+        &st,
+        1000,
+    );
+
+    let mut out = Vec::new();
+    fsm.tick(&mut st, &world, &graph, 1200, &mut out);
+    // K0 is avoided and K1 is full -> must jump to K2!
+    let zreq = out.iter().find(|p| p.cmd == 21).expect("must request zone switch off collided K0");
+    assert_eq!(zreq.data[0] as i8, 2, "must pick non-full distinct zone K2");
+
+    // Once settled on K2 and Số 4 spawns (WITHOUT any cmd=93!) -> must emit CampBossSpotted immediately & NEVER attack!
+    st.zone_id = 2;
+    st.others.push(OtherCharState {
+        char_id: 991, clan_id: -1, name: "Số 4".into(), gender: 0,
+        type_pk: 5, c_flag: 0, hp: 500_000, max_hp: 500_000, x: 400, y: 336, is_die: false,
+    });
+    out.clear();
+    fsm.tick(&mut st, &world, &graph, 1600, &mut out);
+    assert!(!out.iter().any(|p| p.cmd == -60), "CampZone must NEVER attack boss");
+    let evs = fsm.take_outbound();
+    assert!(evs.iter().any(|e| matches!(
+        e,
+        BossOutboundEvent::CampBossSpotted { map_id: 82, zone_id: 2, bosses, .. }
+        if bosses.len() == 1 && bosses[0].name == "Số 4"
+    )));
+}

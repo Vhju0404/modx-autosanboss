@@ -1,5 +1,5 @@
 ﻿====================================================================
-  MOD X · AUTO SĂN BOSS & KẸP KHU PRO v1.0.0 (100% Pure Rust)
+  MOD X · AUTO SĂN BOSS & KẸP KHU PRO v1.0.1-test (100% Pure Rust)
   Cổng Web QLTK: http://127.0.0.1:20369 | Hub: 127.0.0.1:20368
   Tương thích: Windows Server 2012 R2 -> Windows 11 (0 .NET, 0 Unity)
 ====================================================================
@@ -11,24 +11,43 @@
   phần mềm chạy gọn dưới khay hệ thống; nhấp đúp biểu tượng khay để mở lại).
 - Có thể đổi giao diện Sáng / Tối và bật chế độ Ẩn Tên Tài Khoản ở góc trên bên phải.
 
-2. CÁC VAI TRÒ TÀI KHOẢN (TAB "TÀI KHOẢN")
-------------------------------------------
-- Worker (mặc định): Acc clone dùng để dò khu, kẹp full khu, đứng dự bị vòng ngoài,
-  hoặc hội đồng đấm Boss.
+2. CAMP SẴN MAP & TÁCH KHU (PRE-CAMP 0ms — MỚI Ở v1.0.1-test)
+-------------------------------------------------------------
+- Mở tab "Cài Đặt Boss" -> khối "Camp Sẵn Map & Tách Khu (Không Chờ Thông Báo)".
+- Tích "Bật Pre-Camp" rồi chọn nhanh 1 bấm (VD: TDST Fide 79,82,83 · TDST Namếc ·
+  Fide M80 · Tương Lai · Cold) hoặc chọn thêm bất kỳ Map ID nào (tối đa 16 map),
+  sau đó bấm Lưu.
+- Cách vận hành tự động:
+  + Khi không có Boss, toàn bộ Worker và Scout tự chia đều sang các map đã chọn.
+  + Trong từng map, mỗi acc tự tách ra 1 khu riêng (K0, K1, K2...), tuyệt đối
+    không đứng dồn trùng khu và tự né khu đã đầy 15/15.
+  + Không cần chờ thông báo cmd=93: ngay khoảnh khắc 1 acc đang camp nhìn thấy
+    Boss mọc trong khu mình đứng, hệ thống lập tức mở chiến dịch và dồn cả dàn về
+    khu đó ở 0ms (acc đang camp cùng map đổi khu <1 giây, acc ở map kế bên chạy
+    qua ngay để kẹp 15/15 hoặc hội đồng đấm Boss).
+  + Nếu cmd=93 báo Boss ở khu khác trên map đang camp, các acc đứng sẵn ở map đó
+    được ưu tiên chia khu quét trước bằng 1 gói đổi khu (<1 giây, không chạy Xmap).
+  + Dọn xong Boss (và hết thời gian chờ nối pha), cả dàn tự tản về vị trí camp
+    tách khu ban đầu.
+
+3. CÁC VAI TRÒ TÀI KHOẢN (TAB "DÀN ACC")
+----------------------------------------
+- Worker (mặc định): Acc clone dùng để camp tách khu, dò khu, kẹp full khu, đứng
+  dự bị vòng ngoài, hoặc hội đồng đấm Boss.
 - VIP (Acc Chính trong tool): Tự bay vào khu đã khóa để ăn Boss hoặc đánh dứt điểm
   khi bật chế độ Nhường Last-Hit. Nếu Acc Chính tự chơi bên ngoài tool (không nhập
-  vào QLTK), chỉ cần điền tên nhân vật vào ô "Tên Acc Chính (VIP)" ở tab Cài Đặt Boss.
-- Scout (Acc Nghe Sóng): Acc nhẹ đứng chờ nghe gói thông báo Boss cmd=93 (tất cả
-  acc đang online đều tự động nghe cmd=93 tức thì 0ms, không bị trễ do hàng đợi
-  dòng chữ chạy dưới màn hình game).
+  vào QLTK), chỉ cần điền tên nhân vật vào ô "Danh sách tên nhân vật Acc Chính
+  (VIP)" ở tab Cài Đặt Boss.
+- Scout (Acc Canh Sóng): Khi tắt Pre-Camp sẽ đứng chờ nghe sóng cmd=93 ở map chờ;
+  khi bật Pre-Camp sẽ tham gia đứng rải khu làm mắt canh 0ms cực nhẹ (~2 MB RAM).
 
-3. 3 CHẾ ĐỘ VẬN HÀNH (TAB "CHIẾN TRƯỜNG & RADAR")
--------------------------------------------------
+4. 3 CHẾ ĐỘ VẬN HÀNH (TAB "CHIẾN TRƯỜNG")
+-----------------------------------------
 (1) Kẹp Full Khu (Chống Phá Mọi Boss / Mọi Map & Khu):
     - Dùng cho cả việc kẹp NV Tiểu Đội Sát Thủ (Fide/Nappa hoặc Namếc), kẹp Boss
       Tương Lai (Android, Xên, Black Goku), Cold (Cooler)...
-    - Tự động chừa đúng số slot cho VIP (Chừa slot VIP); ngay khoảnh khắc nhân vật
-      VIP bước vào khu, hệ thống lập tức đẩy đủ 15/15 để khóa cứng chống phá.
+    - Tự động chừa đúng số slot cho VIP (Chừa sẵn N slot cho VIP); ngay khoảnh khắc
+      nhân vật VIP bước vào khu, hệ thống lập tức đẩy đủ 15/15 để khóa cứng chống phá.
     - Clone dư tự động đứng ở khu kề bên cùng map (Dự bị ngoài). Nếu 1 acc trong khu
       bị Boss giết hoặc rớt mạng, acc dự bị nhảy vào trám slot trong < 1 giây bằng
       1 gói đổi khu duy nhất (không chạy lại Xmap, không tốn ngọc).
@@ -38,45 +57,49 @@
       Boss, tự bật Khiên năng lượng (#19) và ăn Đậu thần khi tụt HP/KI.
 
 (2) Gom Quân Đấm Boss (Hội Đồng Săn Boss):
-    - Tự kéo cả dàn vào khu có Boss, dùng danh sách chiêu thức đã cài để hội đồng.
-    - Hỗ trợ Nhường Last-Hit (Dừng đấm nhường Last-Hit <= X% HP): Clone dừng đánh
-      khi Boss tụt dưới ngưỡng HP để Acc Chính (VIP) dứt điểm ăn nhiệm vụ / đồ; bấm
-      nút Đấm Dứt Điểm trên thẻ chiến dịch nếu muốn cả dàn kết liễu luôn.
+    - Tự kéo cả dàn vào khu có Boss, dùng Combo 27 Skill theo 3 hành tinh (Trái Đất,
+      Namek, Xayda) đã chọn ở tab Cài Đặt Boss để hội đồng.
+    - Hỗ trợ Nhường Last-Hit (Dừng đánh nhường Last-Hit khi Boss <= X% HP): Clone
+      dừng đánh khi Boss tụt dưới ngưỡng HP để Acc Chính (VIP) dứt điểm ăn nhiệm vụ
+      hoặc đồ; bấm nút Đấm Dứt Điểm trên thẻ chiến dịch nếu muốn cả dàn kết liễu luôn.
     - Tự động nhặt vật phẩm Boss rơi trong 4 giây sau khi Boss chết (có thể bật/tắt).
 
 (3) Chỉ Dò & Báo Radar Live:
-    - Khi có tin cmd=93 hoặc quét trúng Boss, giữ 1 mắt theo dõi máu Boss và sĩ số
-      khu theo thời gian thực + gửi cảnh báo Telegram (nếu đã cài).
+    - Khi có tin cmd=93 hoặc mắt Pre-Camp phát hiện Boss, giữ mắt theo dõi máu Boss
+      và sĩ số khu theo thời gian thực + gửi cảnh báo Telegram (nếu đã cài).
     - Mỗi dòng trên bảng Radar Live có sẵn nút Kẹp / Đấm 1 bấm để điều quân ngay.
 
 * KẸP / ĐẤM TAY BẤT KỲ MAP & KHU NÀO:
-  Chọn Server + Map + Số Khu ở ô "Kẹp / Đấm Tay Bất Kỳ Map & Khu" rồi bấm Kẹp Full Khu
-  hoặc Gom Đấm Boss — dùng được cho mọi map kể cả khi không có thông báo Boss.
+  Chọn Server + Map + Số Khu ở ô "Kẹp / Đấm Tay Bất Kỳ Map & Khu" rồi bấm Kẹp Ngay
+  hoặc Đấm Ngay — dùng được cho mọi map kể cả khi không có thông báo Boss.
 
-4. PHÂN BIỆT TDST FIDE/NAPPA VS TDST NAMẾC & CHỐNG VÒNG LẶP
+5. PHÂN BIỆT TDST FIDE/NAPPA VS TDST NAMẾC & CHỐNG VÒNG LẶP
 -----------------------------------------------------------
 - Hệ thống tách hoàn toàn TDST Fide / Nappa (Map 79, 82, 83) và TDST Namếc
   (Map 10, 11, 12, 25, 31, 32, 33, 34, 43) theo đúng ID bản đồ, khóa cứng 2 bẫy
   trùng tên map (Trạm tàu vũ trụ + TDST -> Map 25 Namếc; Vách núi Moori -> Map 43).
+- Đã vá lỗi Xmap thực chiến khi qua NPC Cui (19 -> 68) cho acc đang làm NV Kuku
+  (chọn chuẩn "Đồng ý", không kẹt "Từ chối" hay tốn 5 ngọc) và tự xóa menu NPC cũ
+  còn sót trước khi xác nhận chuyển map.
 - 4 lớp chống vòng lặp vô tận:
   1. Hủy dò mù ngay khi có thông báo Boss bị tiêu diệt (cmd=93), nhưng không hủy
      nhầm chiến dịch đang thấy Boss sống bằng mắt thật trong khu.
   2. Mỗi đợt dò quét mỗi khu đúng số vòng tối đa (mặc định 1 vòng) và có hạn giờ TTL
      (mặc định 60 giây), tự bỏ qua các khu đã đầy.
-  3. Giữ khu theo thời gian Giữ khu chờ nối pha (mặc định 15 giây) cho Boss đổi
-     pha (TDST, Fide 1-2-3, Xên, Black Goku, Cooler), hết hạn không thấy Boss tự xả khu.
-  4. Acc chưa đủ nhiệm vụ mở hành tinh (Nappa >= NV22, Tương Lai >= NV25, Cold >= NV31)
-     tự báo không vào được map thay vì chạy lặp vô hạn.
+  3. Giữ khu theo thời gian Chờ nối pha Boss (mặc định 15 giây) cho Boss đổi pha
+     (TDST, Fide 1-2-3, Xên, Black Goku, Cooler), hết hạn không thấy Boss tự xả khu.
+  4. Acc chưa đủ nhiệm vụ mở hành tinh (Nappa >= NV20/22, Tương Lai >= NV25,
+     Cold >= NV31) tự báo không vào được map thay vì chạy lặp vô hạn.
 
-5. CHUYỂN HIỆN <-> ẨN 0ms (KHÔNG RỚT KHU)
+6. CHUYỂN HIỆN <-> ẨN 0ms (KHÔNG RỚT KHU)
 -----------------------------------------
 - Toàn bộ kết nối mạng với máy chủ TeaMobi do lõi ẩn game\nro-swarm.exe nắm giữ.
 - Bấm Hiện 0ms hoặc Ẩn 0ms ngay trên từng dòng tài khoản để mở/đóng cửa sổ game
   30 FPS (game\nro-client.exe) tức thì mà không đứt kết nối, không phải đăng nhập
-  lại và không mất slot khu đang kẹp.
+  lại và không mất slot khu đang kẹp hoặc đang camp.
 
-6. PROXY, CAPTCHA & TELEGRAM (TAB "PROXY & CAPTCHA")
-----------------------------------------------------
+7. PROXY, CAPTCHA & TELEGRAM (TAB "PROXY & CAP")
+------------------------------------------------
 - Tách riêng Proxy Xoay (tự chia 5 acc / 1 IP hoặc 1 acc / 1 IP, tự xoay IP khi lỗi)
   và Proxy Tĩnh (tự chọn số acc tối đa trên 1 IP).
 - Lưu mật khẩu tài khoản được mã hóa AES-256-GCM bằng khóa .vault.key cục bộ trong

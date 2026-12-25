@@ -181,6 +181,10 @@ pub struct AppSettings {
     pub active_watch_interval_sec: u64,
     #[serde(default = "default_true")]
     pub auto_lock_on_find: bool,
+    #[serde(default)]
+    pub camp_enabled: bool,
+    #[serde(default)]
+    pub camp_map_ids: Vec<u16>,
 
     // Fleet & Proxy
     #[serde(default = "default_max_tabs")]
@@ -256,6 +260,8 @@ impl Default for AppSettings {
             active_watch_enabled: false,
             active_watch_interval_sec: 90,
             auto_lock_on_find: true,
+            camp_enabled: false,
+            camp_map_ids: Vec::new(),
             max_tabs: 20,
             launch_delay_ms: 1500,
             proxy_mode: "direct".into(),
@@ -318,5 +324,10 @@ impl AppSettings {
             .map(|s| s.trim().to_string())
             .filter(|s| !s.is_empty())
             .collect();
+        let mut seen_camp = std::collections::HashSet::new();
+        self.camp_map_ids.retain(|&mid| mid <= 250 && seen_camp.insert(mid));
+        if self.camp_map_ids.len() > 16 {
+            self.camp_map_ids.truncate(16);
+        }
     }
 }

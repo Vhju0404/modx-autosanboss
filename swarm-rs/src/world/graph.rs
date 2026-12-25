@@ -245,8 +245,9 @@ impl MapGraph {
         g.add_edge(RouteEdge::npc(126, 19, 53, &["vegeta", "xayda", "ve"], 0, -1));
 
         // 5. Nappa / Fide (68..83, 63..67) & Yardart (131..133)
-        g.add_edge(RouteEdge::npc_gated(19, 68, 35, 12, &["nappa"], 1, -1, 22));
-        g.add_edge(RouteEdge::npc_cost(68, 19, 35, 12, &["vegeta", "xayda", "ve"], 0, -1));
+        // Acc NV Kuku (chưa mở Cold) mở Cui trả ["Đồng ý", "Từ chối", "Đến chỗ Kuku 5 ngọc"] -> ưu tiên nappa/dongy, cấm fallback=1!
+        g.add_edge(RouteEdge::npc_gated(19, 68, 35, 12, &["nappa", "dongy", "agree", "yes"], -1, -1, 20));
+        g.add_edge(RouteEdge::npc_cost(68, 19, 35, 12, &["vegeta", "xayda", "ve", "dongy", "agree", "yes"], 0, -1));
         g.add_chain(&[68, 69, 70, 71, 72, 64, 65, 63, 66, 67, 73, 74, 75, 76, 77, 81, 82, 83, 79, 80], 10);
         g.add_edge(RouteEdge::npc(80, 131, 60, &["yardart", "hanh"], 0, -1));
         g.add_edge(RouteEdge::npc(131, 80, 60, &["ve", "nappa"], 1, -1));
