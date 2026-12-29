@@ -1,5 +1,6 @@
 pub mod capsule;
 pub mod graph;
+pub mod ground_guard;
 pub mod nav_move;
 pub mod pathfind;
 pub mod shared;

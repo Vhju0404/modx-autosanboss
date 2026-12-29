@@ -1,5 +1,5 @@
 ﻿====================================================================
-  MOD X · AUTO SĂN BOSS & KẸP KHU PRO v1.0.1-test (100% Pure Rust)
+  MOD X · AUTO SĂN BOSS & KẸP KHU PRO v1.0.2-test (100% Pure Rust)
   Cổng Web QLTK: http://127.0.0.1:20369 | Hub: 127.0.0.1:20368
   Tương thích: Windows Server 2012 R2 -> Windows 11 (0 .NET, 0 Unity)
 ====================================================================
@@ -11,13 +11,16 @@
   phần mềm chạy gọn dưới khay hệ thống; nhấp đúp biểu tượng khay để mở lại).
 - Có thể đổi giao diện Sáng / Tối và bật chế độ Ẩn Tên Tài Khoản ở góc trên bên phải.
 
-2. CAMP SẴN MAP & TÁCH KHU (PRE-CAMP 0ms — MỚI Ở v1.0.1-test)
+2. CAMP SẴN MAP & TÁCH KHU (PRE-CAMP 0ms) & XMAP TELE 1 PHÁT (MỚI Ở v1.0.2-test)
 -------------------------------------------------------------
 - Mở tab "Cài Đặt Boss" -> khối "Camp Sẵn Map & Tách Khu (Không Chờ Thông Báo)".
 - Tích "Bật Pre-Camp" rồi chọn nhanh 1 bấm (VD: TDST Fide 79,82,83 · TDST Namếc ·
   Fide M80 · Tương Lai · Cold) hoặc chọn thêm bất kỳ Map ID nào (tối đa 16 map),
   sau đó bấm Lưu.
 - Cách vận hành tự động:
+  + MỚI v1.0.2-test: Xmap tele 1 phát qua map (~0.8-1.0s/map cả khi không có TĐLT,
+    tự hạ bước mượt nếu map đặc thù) + 3 lớp chống chui lòng đất (ground_guard lọc
+    đáy biên, Relay khóa đúng lưới map mới không đè map cũ, ghim trọng lực 30 FPS).
   + Khi không có Boss, toàn bộ Worker và Scout tự chia đều sang các map đã chọn.
   + Trong từng map, mỗi acc tự tách ra 1 khu riêng (K0, K1, K2...), tuyệt đối
     không đứng dồn trùng khu và tự né khu đã đầy 15/15.

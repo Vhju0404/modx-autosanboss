@@ -47,6 +47,7 @@ pub struct BotFsm {
     pub(crate) last_buff_ms: i64,
     pub(crate) last_bean_ms: i64,
     pub(crate) last_revive_ms: i64,
+    pub(crate) last_ground_recover_ms: i64,
     pub(crate) last_boss_seen_ms: i64,
     pub(crate) last_camp_spot_emit_ms: i64,
     pub(crate) last_unreachable_key: (u16, i16),
@@ -80,6 +81,7 @@ impl BotFsm {
             last_buff_ms: 0,
             last_bean_ms: 0,
             last_revive_ms: 0,
+            last_ground_recover_ms: 0,
             last_boss_seen_ms: 0,
             last_camp_spot_emit_ms: 0,
             last_unreachable_key: (0, -1),
@@ -183,6 +185,15 @@ impl BotFsm {
                 out_pkts.push(tx::return_town_from_dead());
             }
             self.set_state("Revive", "Chết -> Về nhà (0 ngọc) để dự bị trám slot");
+            return;
+        }
+        if let Some(glabel) = crate::world::ground_guard::try_recover_underground(
+            st,
+            now_ms,
+            &mut self.last_ground_recover_ms,
+            out_pkts,
+        ) {
+            self.set_state("GroundRecover", &glabel);
             return;
         }
         if self.profile.eat_bean {

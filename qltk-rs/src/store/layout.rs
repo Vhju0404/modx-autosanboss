@@ -1,4 +1,4 @@
-pub const APP_VERSION: &str = "1.0.1-test";
+pub const APP_VERSION: &str = "1.0.2-test";
 
 pub const APP_ICON_BYTES: &[u8] = include_bytes!("../../../build/appicon.ico");
 

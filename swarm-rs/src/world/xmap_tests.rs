@@ -46,11 +46,15 @@ fn teleport_to_steps_at_96px_single_packet_no_burst() {
 }
 
 #[test]
-fn portal_target_and_bounded_step_y_match_csharp() {
-    assert_eq!(compute_portal_target(0, 260, 24, 336, false, false, 1200, 336, 0), (20, 298));
-    assert_eq!(compute_portal_target(0, 260, 24, 336, false, false, 1200, 336, 1), (20, 336));
+fn portal_target_and_bounded_step_y_match_floor_first() {
+    // Mode 0 ground portal stands cleanly on floor_y=336 (never mid-air 298!)
+    assert_eq!(compute_portal_target(0, 260, 24, 336, false, false, 1200, 336, 0), (20, 336));
+    assert_eq!(compute_portal_target(0, 260, 24, 336, false, false, 1200, 336, 1), (24, 298));
     assert_eq!(compute_portal_target(0, 260, 24, 336, false, false, 1200, 336, 2), (12, 262));
-    assert_eq!(compute_portal_target(1176, 260, 1200, 336, false, false, 1200, 336, 0), (1180, 298));
+    assert_eq!(compute_portal_target(1176, 260, 1200, 336, false, false, 1200, 336, 0), (1180, 336));
+    assert_eq!(compute_portal_target(1176, 260, 1200, 336, false, false, 1200, 336, 3), (1190, 336));
+    // Home offline exit portal on right edge (M21->M0) MUST still hug inner edge (484), not wall (492)!
+    assert_eq!(compute_portal_target(480, 288, 504, 336, false, true, 504, 336, 0), (484, 336));
     assert_eq!(compute_portal_target(0, 336, 24, 360, false, false, 1200, 336, 0).1, 336);
     assert_eq!(compute_portal_target(1060, 0, 1108, 24, false, false, 1200, 360, 0).1, 12);
     assert_eq!(compute_portal_target(1060, 0, 1108, 24, false, false, 1200, 360, 1).1, 22);
@@ -228,7 +232,7 @@ fn in_world_map_template_load_does_not_drop_has_entered_world() {
 }
 
 #[test]
-fn side_portal_ceiling_y24_descends_to_target_before_request_change_map() {
+fn side_portal_ceiling_y24_snaps_to_floor_via_instant_burst_then_falls_back_to_bfs() {
     let graph = MapGraph::nro_default();
     let world = SharedWorld::load(Path::new("."));
     let mut st = SessionState::default();
@@ -252,24 +256,171 @@ fn side_portal_ceiling_y24_descends_to_target_before_request_change_map() {
         is_offline: false,
         name: "Rừng dương xỉ".into(),
     });
-    st.cx = 1764;
-    st.cy = 24; // Floating at sky ceiling inside wp box
+    st.cx = 80;
+    st.cy = 336; // Across entire 1800px map, NO TĐLT!
 
     let mut nav = Navigator::default();
     nav.goto(28, 27);
     let pkts1 = nav.tick(&mut st, &graph, &world, 2000);
-    assert!(pkts1.iter().all(|p| p.cmd != -23), "must NOT send request_change_map while floating at y=24 far from ty=168");
-    assert!(st.cy > 24, "must descend toward portal target Y");
-    // Step again until aligned near ty=168 -> fires request_change_map (-23)
-    let mut fired = false;
-    for step in 1..=6 {
-        let pkts = nav.tick(&mut st, &graph, &world, 2000 + step * 200);
-        if pkts.iter().any(|p| p.cmd == -23) {
-            fired = true;
-            break;
+    // Attempt 1 (no TĐLT, dist > 50px): 3-shot char_move + request_change_map (-23) in ONE tick!
+    let moves1: Vec<_> = pkts1.iter().filter(|p| p.cmd == -7).collect();
+    assert_eq!(moves1.len(), 3, "no-TĐLT cross-map portal tele must send 3-shot settle");
+    assert!(pkts1.iter().any(|p| p.cmd == -23), "must immediately send request_change_map (-23)");
+    assert_eq!((st.cx, st.cy), (1756, 336), "must land grounded at inner edge (1756, 336)");
+    assert_eq!(nav.portal_instant_tries, 1);
+
+    // Simulate server rejecting both instant tries -> degrades cleanly to bounded BFS without stalling!
+    let pkts2 = nav.tick(&mut st, &graph, &world, 2900);
+    assert!(pkts2.iter().any(|p| p.cmd == -23), "2nd instant try probes alternate mode");
+    assert_eq!(nav.portal_instant_tries, 2);
+
+    // Pull player back to left side -> 3rd tick MUST use bounded BFS (1 move <= 96px, no -23 yet)
+    st.cx = 80;
+    st.cy = 24;
+    let pkts3 = nav.tick(&mut st, &graph, &world, 3800);
+    assert_eq!(pkts3.iter().filter(|p| p.cmd == -7).count(), 1, "after 2 instant tries, must fall back to 1-hop BFS");
+    assert!(pkts3.iter().all(|p| p.cmd != -23), "fallback BFS must not fire -23 from x=80");
+}
+
+#[test]
+fn instant_portal_tdlt_uses_1_packet_and_npc_3shot_opens_menu_despite_rp_settle() {
+    let graph = MapGraph::nro_default();
+    let world = SharedWorld::load(Path::new("."));
+
+    // 1. TĐLT active -> 1-packet char_move + -23 (no 3-shot needed)
+    let mut st = SessionState::default();
+    st.map_id = 5;
+    st.gender = 0;
+    st.map_entered_ms = 1000;
+    st.can_auto_play = true;
+    st.cx = 1668;
+    st.cy = 288;
+    st.waypoints.push(crate::state::Waypoint {
+        min_x: 0,
+        min_y: 264,
+        max_x: 24,
+        max_y: 288,
+        is_enter: false,
+        is_offline: false,
+        name: "Rừng xương".into(),
+    });
+    let mut nav = Navigator::default();
+    nav.goto(4, 5);
+    let pkts = nav.tick(&mut st, &graph, &world, 1500);
+    assert_eq!(pkts.iter().filter(|p| p.cmd == -7).count(), 1, "TĐLT portal tele must send exactly 1 char_move");
+    assert!(pkts.iter().any(|p| p.cmd == -23));
+    assert_eq!((st.cx, st.cy), (20, 288));
+
+    // 2. NPC 3-shot (no TĐLT) from 500px away sends 3-shot + open_menu(10) in same tick,
+    //    and menu confirmation works even within 350ms of benign RP from packet 1!
+    let mut st2 = SessionState::default();
+    st2.map_id = 24;
+    st2.gender = 0;
+    st2.map_entered_ms = 1000;
+    st2.cx = 100;
+    st2.cy = 336;
+    st2.npcs.push(crate::state::NpcState { template_id: 10, x: 516, y: 336, status: 1 });
+    let mut nav2 = Navigator::default();
+    nav2.goto(25, 24);
+    // Repeated goto(25, 24) during settle MUST NOT clear state!
+    nav2.goto(25, 24);
+    let p_npc = nav2.tick(&mut st2, &graph, &world, 1600);
+    assert_eq!(p_npc.iter().filter(|p| p.cmd == -7).count(), 3, "no-TĐLT far NPC must 3-shot tele");
+    assert!(p_npc.iter().any(|p| p.cmd == 33), "must open NPC menu in same tick");
+    assert_eq!(st2.cx, 516);
+
+    // Server returns benign RP at t=1700 AND menu at t=1750 -> tick at t=1900 (<350ms after RP) MUST confirm menu!
+    st2.last_reset_point_ms = 1700;
+    st2.menu = Some(MenuState {
+        npc_id: 10,
+        chat: String::new(),
+        options: vec!["Đến\nNamếc".into(), "Đến\nXayda".into(), "Siêu thị".into()],
+        sub_options: Vec::new(),
+        is_magic_tree: false,
+        use_cmd22: false,
+    });
+    let p_confirm = nav2.tick(&mut st2, &graph, &world, 1900);
+    assert!(p_confirm.iter().any(|p| p.cmd == 32), "open NPC menu must not be blocked by benign 3-shot RP settle");
+
+    // 3. Exiting home offline map M21 -> M0 (wp.is_enter=false, wp.is_offline=true) MUST send cmd=-23 (Char.cs:2443)
+    //    and hug inner edge x=484 (not wall x=492)!
+    let mut st3 = SessionState::default();
+    st3.map_id = 21;
+    st3.gender = 0;
+    st3.map_entered_ms = 1000;
+    st3.cx = 444;
+    st3.cy = 336;
+    st3.map_grid = Some(Arc::new(MapGrid { tmw: 21, tmh: 16, maps: vec![0; 21 * 16] }));
+    st3.tile_types = vec![0; 21 * 16];
+    for x in 0..21usize {
+        st3.tile_types[14 * 21 + x] = 2; // floor at y=336
+    }
+    st3.waypoints.push(crate::state::Waypoint {
+        min_x: 480,
+        min_y: 288,
+        max_x: 504,
+        max_y: 336,
+        is_enter: false,
+        is_offline: true,
+        name: "Làng Aru".into(),
+    });
+    let mut nav3 = Navigator::default();
+    nav3.goto(0, 21);
+    let p_home = nav3.tick(&mut st3, &graph, &world, 1500);
+    assert_eq!((st3.cx, st3.cy), (484, 336), "M21->M0 must target inner right edge 484, not wall 492");
+    assert!(p_home.iter().any(|p| p.cmd == -23), "M21->M0 online exit must send request_change_map (-23)");
+    assert!(!p_home.iter().any(|p| p.cmd == -33), "M21->M0 must NOT send get_map_offline (-33) on try 1");
+}
+
+#[test]
+fn instant_portal_on_cliff_map_never_lands_underground_and_fsm_rescues_buried() {
+    use crate::bot::boss_fsm::BotFsm;
+    use crate::bot::profile::BossBotProfile;
+    use crate::world::ground_guard::is_buried_underground;
+    use crate::world::pathfind::T_SOLIDGROUND;
+    use crate::world::shared::T_TOP;
+
+    // Cliff map (Map 19): left valley gy=12 (y=288), right cliff gy=9 (y=216) with solid earth gy=10..15!
+    let (tmw, tmh) = (40usize, 16usize);
+    let mut types = vec![0i32; tmw * tmh];
+    for gx in 0..tmw {
+        let floor_gy = if gx < 20 { 12 } else { 9 };
+        types[floor_gy * tmw + gx] = T_TOP | T_SOLIDGROUND;
+        for gy in (floor_gy + 1)..tmh {
+            types[gy * tmw + gx] = T_SOLIDGROUND;
         }
     }
-    assert!(fired, "must fire request_change_map once descended to target Y");
+    let grid = Arc::new(MapGrid { tmw: tmw as u16, tmh: tmh as u16, maps: vec![0; tmw * tmh] });
+
+    // Instant 3-shot targeting buried y=288 inside right cliff (x=900) MUST lift onto walkable surface y=216!
+    let mut st = SessionState::default();
+    st.map_id = 19;
+    st.cx = 80;
+    st.cy = 288;
+    st.map_grid = Some(grid.clone());
+    st.tile_types = types.clone();
+    let mut out = Vec::new();
+    assert!(instant_tele_burst(&mut st, 900, 288, false, 5_000, &mut out));
+    assert_eq!((st.cx, st.cy), (900, 216), "instant tele must clamp cliff destination to walkable surface 216");
+    assert!(!is_buried_underground(&grid, &types, 19, st.cx, st.cy));
+    assert_eq!(out.iter().filter(|p| p.cmd == -7).count(), 3, "no-TĐLT cliff instant tele sends exact 3-shot");
+
+    // Global BotFsm watchdog rescues character if knockback/spawn puts them underground
+    st.phase = crate::state::ScreenPhase::InWorld;
+    st.char_name = "CliffTest".into();
+    st.hp = 10_000;
+    st.hp_max = 10_000;
+    st.cx = 700;
+    st.cy = 340; // Buried inside cliff solid earth!
+    assert!(is_buried_underground(&grid, &types, 19, st.cx, st.cy));
+
+    let world = SharedWorld::load(Path::new("."));
+    let graph = Arc::new(MapGraph::nro_default());
+    let mut fsm = BotFsm::new(BossBotProfile::default());
+    out.clear();
+    fsm.tick(&mut st, &world, &graph, 6_000, &mut out);
+    assert_eq!(fsm.state_name, "GroundRecover");
+    assert!(st.cy < 340, "GroundRecover must climb vertically upward out of solid earth");
 }
 
 #[test]

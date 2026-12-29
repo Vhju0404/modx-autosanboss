@@ -181,6 +181,32 @@ pub fn apply_viewer_eco(blackout: bool) {
     set_eco_mode(blackout, true, true, true, true);
 }
 
+/// Pin `myCharz` visual position to the bot's authoritative `(cx, cy)` on every visible 30-FPS frame
+/// while auto is driving so `nro-game`'s local gravity (`Char::update`, `statusMe=4`) never drops the
+/// character through floor crusts into the underground void between relay sync ticks (ported 1-to-1 from `Auto Up Zin`).
+pub fn pin_bot_visual_position(cx: i16, cy: i16, cdir: i8) {
+    if cx <= 0 || cy <= 0 {
+        return;
+    }
+    let me = Char::myCharz();
+    if me.is_null() {
+        return;
+    }
+    let mr = me.r();
+    mr.cx.set(cx as i32);
+    mr.cy.set(cy as i32);
+    mr.cxSend.set(cx as i32);
+    mr.cySend.set(cy as i32);
+    mr.cvx.set(0);
+    mr.cvy.set(0);
+    if cdir != 0 {
+        mr.cdir.set(if cdir < 0 { -1 } else { 1 });
+    }
+    if matches!(mr.statusMe.get(), 4 | 10) {
+        mr.statusMe.set(1);
+    }
+}
+
 pub fn apply_relay_sync_visual(frame: &RelaySyncFrame, prev_hits: u32) {
     let me = Char::myCharz();
     if me.is_null() {

@@ -3,7 +3,7 @@
   var SB = (window.SB = window.SB || {});
 
   SB.state = {
-    version: '1.0.1-test',
+    version: '1.0.2-test',
     ui_port: 20369,
     hub_port: 20368,
     settings: null,

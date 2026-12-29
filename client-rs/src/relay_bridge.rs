@@ -1,14 +1,15 @@
 //! Lightweight relay bridge connecting `nro_game::GameApp` (30 FPS Win32 viewer)
 //! to `nro-swarm.exe` loopback relay (`127.0.0.1:<relay_port>`) with 0ms disconnect.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use cs_rt::current_time_millis;
 use nro_game::gen::{
-    mResources, mScreen, Controller, GameCanvas, LoginScr, ServerListScreen, Service, SplashScr,
+    mResources, mScreen, Char, Controller, GameCanvas, LoginScr, ServerListScreen, Service,
+    SplashScr,
 };
 use nro_game::platform::{
     send_raw_packet, set_disconnect_tap, set_hud_painter, set_mask_credentials, set_packet_tap,
@@ -22,12 +23,14 @@ use nro_swarm::world::shared::SharedWorld;
 
 use crate::hud::{
     apply_relay_sync_visual, dismiss_obstructing_popups, paint_boss_hud_overlay,
-    render_boss_hud_snapshot, reset_hud_overlay, sync_server_list_selection,
+    pin_bot_visual_position, render_boss_hud_snapshot, reset_hud_overlay,
+    sync_server_list_selection,
 };
 
 thread_local! {
     static RX_TAP_QUEUE: RefCell<VecDeque<(bool, i8, Vec<u8>)>> = const { RefCell::new(VecDeque::new()) };
     static DISCONNECT_TAP_QUEUE: RefCell<VecDeque<bool>> = const { RefCell::new(VecDeque::new()) };
+    static BOT_DRIVING_ACTIVE: Cell<bool> = const { Cell::new(false) };
 }
 
 const MAX_TAP_QUEUE: usize = 2048;
@@ -87,7 +90,15 @@ impl RelayBridge {
 
         set_hud_painter(Some(Box::new(paint_boss_hud_overlay)));
         set_suppress_zone_panel(true);
-        set_service_tx_filter(Some(Box::new(|cmd| cmd != 126)));
+        set_service_tx_filter(Some(Box::new(|cmd| {
+            if cmd == 126 {
+                return false;
+            }
+            if cmd == -7 && BOT_DRIVING_ACTIVE.with(|c| c.get()) {
+                return false;
+            }
+            true
+        })));
         set_mask_credentials(privacy);
 
         Self {
@@ -124,6 +135,7 @@ impl RelayBridge {
 
     pub fn tick(&mut self, connected: bool) -> (bool, bool) {
         set_suppress_zone_panel(!self.paused);
+        BOT_DRIVING_ACTIVE.with(|c| c.set(self.st.in_world() && !self.paused));
         let now_ms = self.started_at.elapsed().as_millis() as i64;
         if connected {
             self.ever_connected = true;
@@ -243,6 +255,9 @@ impl RelayBridge {
 
         if self.st.in_world() && !self.paused {
             dismiss_obstructing_popups();
+            if !self.st.is_loading_map && !Char::get_isLoadingMap() {
+                pin_bot_visual_position(self.st.cx, self.st.cy, self.st.cdir);
+            }
         }
         render_boss_hud_snapshot(
             self.show_hud,
@@ -256,10 +271,12 @@ impl RelayBridge {
     }
 
     pub fn shutdown(&mut self) {
+        BOT_DRIVING_ACTIVE.with(|c| c.set(false));
         Session_ME::close(&Session_ME::gI());
         Session_ME2::close(&Session_ME2::gI());
         set_packet_tap(None);
         set_disconnect_tap(None);
+        set_service_tx_filter(None);
         set_hud_painter(None);
     }
 }

@@ -165,6 +165,9 @@ pub async fn run_boss_session(
                     if st.map_seq != last_map_seq && st.in_world() {
                         last_map_seq = st.map_seq;
                         fsm.on_map_loaded(st.map_id, st.zone_id, now_ms);
+                        if let Some(ref mut r) = live_relay {
+                            r.send_sync(&st, &fsm, viewer.privacy_mode, true);
+                        }
                     }
                     // Check fatal auth dialogs only while pre-world
                     if !st.pending_dialog_queue.is_empty() {

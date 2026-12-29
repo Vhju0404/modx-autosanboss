@@ -10,6 +10,79 @@ pub fn is_at_drop_threshold(cx: i16, cy: i16, tx: i16, ty: i16, map_h: i16, is_a
     (is_air && map_h > 48 && cy >= map_h - 48 && (cx - tx).abs() <= 96) || (cx == tx && cy == ty)
 }
 
+/// Instant 1-tick teleport matching TeaMobi v250 / `Mod PC` (`AutoMapEngine.teleportTo`):
+/// - With TĐLT active (`can_auto_play` / buff `4387`) OR short jump (`< 50px`): 1 `char_move` packet.
+/// - Without TĐLT and distance `>= 50px`: 3-shot settle `(tx, ty) -> (tx, bump_y) -> (tx, ty)` so
+///   TeaMobi accepts the destination coordinate in the exact same tick before `request_change_map` / `open_menu`.
+pub fn instant_tele_burst(
+    st: &mut SessionState,
+    dst_x: i16,
+    dst_y: i16,
+    snap_floor: bool,
+    now_ms: i64,
+    out: &mut Vec<Packet>,
+) -> bool {
+    let max_w = st.map_grid.as_ref().map(|g| (g.pxw() - 2).max(20)).unwrap_or(2000);
+    let max_h = st.map_grid.as_ref().map(|g| (g.pxh() - 2).max(20)).unwrap_or(1000);
+    let tx = dst_x.clamp(2, max_w);
+    let air = is_air_map(st.map_id);
+    let ty = if snap_floor && !air {
+        st.map_grid
+            .as_ref()
+            .map(|g| g.find_floor_y(&st.tile_types, tx, dst_y))
+            .unwrap_or(dst_y)
+            .clamp(2, max_h)
+    } else if !air {
+        st.map_grid
+            .as_ref()
+            .map(|g| crate::world::ground_guard::clamp_safe_dest_y(g, &st.tile_types, st.map_id, tx, dst_y))
+            .unwrap_or(dst_y)
+            .clamp(2, max_h)
+    } else {
+        dst_y.clamp(2, max_h)
+    };
+
+    let adx = (tx - st.cx).abs();
+    let ady = (ty - st.cy).abs();
+    let tdlt_active = st.has_item_time(ICON_TDLT_BUFF, now_ms);
+    let need_3shot = !tdlt_active && (adx >= 50 || ady >= 50);
+
+    st.cdir = if tx >= st.cx { 1 } else { -1 };
+    st.cx = tx;
+    st.cy = ty;
+    st.cx_send = tx;
+    st.cy_send = ty;
+
+    let on_air = air
+        || st
+            .map_grid
+            .as_ref()
+            .map(|g| g.tile_type_at_pixel(&st.tile_types, tx, ty) == 0)
+            .unwrap_or(false);
+
+    if need_3shot {
+        let cand_down = ty.saturating_add(1);
+        // On a valid `T_TOP` surface tile (e.g. `ty = 336`, `ty+1 = 337`), `ty+1` stays inside the exact
+        // same surface tile (`on_air=0`) and Packet 3 immediately returns to `ty` in the same TCP frame.
+        // Only flip upward (`ty-1`) if `ty+1` hits the bottom border (`>= pxh - 8`).
+        let bump_y = if cand_down < max_h.saturating_sub(6) {
+            cand_down
+        } else {
+            (ty - 1).max(2)
+        };
+        let on_air_bump = air
+            || st
+                .map_grid
+                .as_ref()
+                .map(|g| g.tile_type_at_pixel(&st.tile_types, tx, bump_y) == 0)
+                .unwrap_or(false);
+        out.push(tx::char_move(on_air, tx, Some(ty)));
+        out.push(tx::char_move(on_air_bump, tx, Some(bump_y)));
+    }
+    out.push(tx::char_move(on_air, tx, Some(ty)));
+    true
+}
+
 pub fn fast_nav_move_to(
     st: &mut SessionState,
     dst_x: i16,
@@ -21,35 +94,10 @@ pub fn fast_nav_move_to(
 ) -> bool {
     let rp_cool = st.last_reset_point_ms == 0 || now_ms - st.last_reset_point_ms >= 8_000;
     let tdlt_ok = st.has_item_time(ICON_TDLT_BUFF, now_ms) && st.reset_point_count < 2 && rp_cool;
-    let air = is_air_map(st.map_id);
-    // Không có TĐLT: luôn đi bộ/lướt BFS từng bước <= 96px để tránh RESET_POINT kẹt map liên hoàn.
     if !tdlt_ok {
         return teleport_to_capped(st, dst_x, dst_y, snap_floor, max_hop_px.min(96), out);
     }
-    let max_w = st.map_grid.as_ref().map(|g| (g.pxw() - 2).max(20)).unwrap_or(2000);
-    let max_h = st.map_grid.as_ref().map(|g| (g.pxh() - 2).max(20)).unwrap_or(1000);
-    let tx = dst_x.clamp(2, max_w);
-    let ty = if snap_floor && !air {
-        st.map_grid
-            .as_ref()
-            .map(|g| g.find_floor_y(&st.tile_types, tx, dst_y))
-            .unwrap_or(dst_y)
-            .clamp(2, max_h)
-    } else {
-        dst_y.clamp(2, max_h)
-    };
-    st.cdir = if tx >= st.cx { 1 } else { -1 };
-    st.cx = tx;
-    st.cy = ty;
-    st.cx_send = tx;
-    st.cy_send = ty;
-    let on_air = st
-        .map_grid
-        .as_ref()
-        .map(|g| g.tile_type_at_pixel(&st.tile_types, tx, ty) == 0)
-        .unwrap_or(false);
-    out.push(tx::char_move(on_air, tx, Some(ty)));
-    true
+    instant_tele_burst(st, dst_x, dst_y, snap_floor, now_ms, out)
 }
 
 /// Anti-RESET_POINT bounded movement: uses tile-grid BFS + bounded hop (`<= 144px`, `<= 48px` after RESET_POINT)
@@ -183,26 +231,38 @@ pub fn teleport_to_capped(
     }
 
     let nx = tx.clamp(st.cx.saturating_sub(max_safe_hop), st.cx.saturating_add(max_safe_hop)).clamp(2, max_w);
-    let ny = ty.clamp(st.cy.saturating_sub(max_safe_hop), st.cy.saturating_add(max_safe_hop)).clamp(2, max_h);
-    let arrived = nx == tx && ny == ty;
+    let raw_ny = ty.clamp(st.cy.saturating_sub(max_safe_hop), st.cy.saturating_add(max_safe_hop)).clamp(2, max_h);
+    let ny = if !air {
+        st.map_grid
+            .as_ref()
+            .map(|g| crate::world::ground_guard::clamp_safe_move_y(g, &st.tile_types, st.map_id, st.cx, st.cy, nx, raw_ny))
+            .unwrap_or(raw_ny)
+            .clamp(2, max_h)
+    } else {
+        raw_ny
+    };
+    let arrived = nx == tx && (ny == ty || (ny - ty).abs() <= 24);
     st.cdir = if nx >= st.cx { 1 } else { -1 };
     st.cx = nx;
     st.cy = ny;
     st.cx_send = nx;
     st.cy_send = ny;
 
-    let on_air = st
-        .map_grid
-        .as_ref()
-        .map(|g| g.tile_type_at_pixel(&st.tile_types, nx, ny) == 0)
-        .unwrap_or(false);
+    let on_air = air
+        || st
+            .map_grid
+            .as_ref()
+            .map(|g| g.tile_type_at_pixel(&st.tile_types, nx, ny) == 0)
+            .unwrap_or(false);
 
     out.push(tx::char_move(on_air, nx, Some(ny)));
     arrived
 }
 
-/// Mirror `MapRouter.ComputePortalTarget`: stays inside `[minX..maxX, minY..maxY]`, respects engine
-/// `Char.cs:2423` `[10..pxw-10]` bounds, and cycles both X and Y across probe modes (including ceiling portals).
+/// 4-mode floor-first portal target (`Mod PC AutoMapEngine.moveToWaypoint` + `Char.cs:2423` `[10..pxw-10]`):
+/// mode 0 stands cleanly on `floor_y` (required for 1-shot 3-packet instant portal cross without TĐLT),
+/// mode 1 tries midpoint/edge lip, mode 2 ceiling/center, mode 3 outer edge on floor.
+#[allow(clippy::too_many_arguments)]
 pub fn compute_portal_target(
     min_x: i16,
     min_y: i16,
@@ -225,29 +285,46 @@ pub fn compute_portal_target(
         safe_hi_x = max_x;
     }
 
-    let is_left_edge = !is_enter && !is_offline && max_x <= 60;
-    let is_right_edge = !is_enter && !is_offline && map_w > 120 && min_x >= map_w - 60;
+    let is_left_edge = !is_enter && max_x <= 60;
+    let is_right_edge = !is_enter && map_w > 120 && min_x >= map_w - 60;
     let tx = if is_left_edge {
         match probe_mode {
+            1 => max_x.clamp(safe_lo_x, safe_hi_x),
             2 => ((min_x + max_x) / 2).clamp(safe_lo_x, safe_hi_x),
+            3 => (min_x + 4).clamp(safe_lo_x, safe_hi_x),
             _ => (max_x - 4).clamp(safe_lo_x, safe_hi_x),
         }
     } else if is_right_edge {
         match probe_mode {
+            1 => min_x.clamp(safe_lo_x, safe_hi_x),
             2 => ((min_x + max_x) / 2).clamp(safe_lo_x, safe_hi_x),
+            3 => (max_x - 4).clamp(safe_lo_x, safe_hi_x),
             _ => (min_x + 4).clamp(safe_lo_x, safe_hi_x),
         }
     } else {
         ((min_x + max_x) / 2).clamp(safe_lo_x, safe_hi_x)
     };
 
-    let floor_inside = !is_enter && !is_offline && floor_y >= min_y && floor_y <= max_y;
+    let floor_inside = !is_enter && floor_y >= min_y && floor_y <= max_y;
     let eff_max_y = if floor_inside { floor_y } else { max_y };
     let mid_y = (min_y + eff_max_y) / 2;
     let ty = match probe_mode {
-        1 => {
-            if floor_inside {
+        0 => {
+            if is_enter || is_offline {
+                if (floor_y - max_y).abs() <= 36 {
+                    floor_y.clamp(min_y, max_y)
+                } else {
+                    max_y
+                }
+            } else if floor_inside {
                 floor_y
+            } else {
+                mid_y
+            }
+        }
+        1 => {
+            if is_enter || is_offline || floor_inside {
+                mid_y
             } else if eff_max_y > min_y + 24 {
                 (eff_max_y - 12).clamp(min_y, eff_max_y)
             } else {
@@ -258,10 +335,16 @@ pub fn compute_portal_target(
             if eff_max_y > min_y + 4 {
                 (min_y + 2).clamp(min_y, eff_max_y)
             } else {
-                mid_y
+                max_y
             }
         }
-        _ => mid_y,
+        _ => {
+            if floor_inside {
+                floor_y
+            } else {
+                max_y
+            }
+        }
     };
     (tx, ty)
 }

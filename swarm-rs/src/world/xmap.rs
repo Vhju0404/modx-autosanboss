@@ -7,12 +7,16 @@ use crate::text::fold_vi;
 use crate::world::capsule::{CapsuleNav, CapsuleStep};
 use crate::world::graph::{route_cost, EdgeKind, MapGraph, PortalSide, RouteEdge};
 pub use crate::world::nav_move::{
-    compute_portal_target, fast_nav_move_to, is_at_drop_threshold, is_inside_wp, teleport_to,
+    compute_portal_target, fast_nav_move_to, instant_tele_burst, is_at_drop_threshold,
+    is_inside_wp, teleport_to,
 };
 use crate::world::shared::{is_air_map, is_offline_map, SharedWorld};
 
-const MAP_LOAD_SETTLE_MS: i64 = 300;
+const MAP_LOAD_SETTLE_MS: i64 = 260;
 const MISSING_NPC_FAST_FAIL_MS: i64 = 950;
+const PORTAL_CHANGE_COOLDOWN_MS: i64 = 750;
+const MAX_INSTANT_PORTAL_TRIES: u8 = 2;
+const MAX_INSTANT_NPC_TRIES: u8 = 2;
 
 /// Per-session navigation controller mirroring `MapRouter.cs`.
 #[derive(Default)]
@@ -28,6 +32,8 @@ pub struct Navigator {
     pub step_stalls: u8,
     pub replan_count: u8,
     pub portal_probe_mode: u8,
+    pub portal_instant_tries: u8,
+    pub npc_instant_tries: u8,
     pub zone_resync_count: u8,
     pub last_zone_resync_ms: i64,
     pub npc_menu_step: usize,
@@ -63,7 +69,7 @@ impl Navigator {
             self.cancel();
             return;
         }
-        if self.target_map == Some(goal) && !self.route.is_empty() {
+        if self.target_map == Some(goal) {
             return;
         }
         self.target_map = Some(goal);
@@ -73,6 +79,8 @@ impl Navigator {
         self.step_stalls = 0;
         self.replan_count = 0;
         self.portal_probe_mode = 0;
+        self.portal_instant_tries = 0;
+        self.npc_instant_tries = 0;
         self.zone_resync_count = 0;
         self.npc_menu_step = 0;
         self.menu_opened_ms = 0;
@@ -92,6 +100,8 @@ impl Navigator {
         self.step_stalls = 0;
         self.replan_count = 0;
         self.portal_probe_mode = 0;
+        self.portal_instant_tries = 0;
+        self.npc_instant_tries = 0;
         self.zone_resync_count = 0;
         self.npc_menu_step = 0;
         self.menu_opened_ms = 0;
@@ -106,6 +116,8 @@ impl Navigator {
         self.last_change_req_ms = 0;
         self.step_stalls = 0;
         self.portal_probe_mode = 0;
+        self.portal_instant_tries = 0;
+        self.npc_instant_tries = 0;
         self.zone_resync_count = 0;
         self.npc_menu_step = 0;
         self.menu_opened_ms = 0;
@@ -164,7 +176,9 @@ impl Navigator {
         if st.is_loading_map || st.is_die || now_ms - st.map_entered_ms < MAP_LOAD_SETTLE_MS {
             return out;
         }
-        if st.last_reset_point_ms > 0 && now_ms - st.last_reset_point_ms < 350 {
+        // Only hold during RESET_POINT settle when NOT actively confirming an open NPC menu
+        // (instant 3-shot NPC tele triggers a benign `rp=1` right before the NPC menu arrives).
+        if st.menu.is_none() && st.last_reset_point_ms > 0 && now_ms - st.last_reset_point_ms < 350 {
             return out;
         }
 
@@ -244,7 +258,7 @@ impl Navigator {
             ));
             st.reset_point_count = 0;
             self.rp_probed = false;
-            self.portal_probe_mode = (self.portal_probe_mode + 1) % 3;
+            self.portal_probe_mode = (self.portal_probe_mode + 1) % 4;
             if graph.outgoing_count(edge.from_map) > 1 {
                 self.penalties.insert((edge.from_map, edge.to_map), now_ms + 30_000);
             }
@@ -260,7 +274,7 @@ impl Navigator {
         }
         if st.reset_point_count >= 4 && edge.kind == EdgeKind::Portal && !self.rp_probed {
             self.rp_probed = true;
-            self.portal_probe_mode = (self.portal_probe_mode + 1) % 3;
+            self.portal_probe_mode = (self.portal_probe_mode + 1) % 4;
         }
 
         let no_progress = self.last_progress_ms > 0 && now_ms - self.last_progress_ms >= 5500;
@@ -285,13 +299,13 @@ impl Navigator {
                 }
             }
             if self.step_stalls == 1 && edge.kind == EdgeKind::Portal {
-                self.portal_probe_mode = (self.portal_probe_mode + 1) % 3;
+                self.portal_probe_mode = (self.portal_probe_mode + 1) % 4;
                 let away_x = if st.cx > 140 { st.cx - 90 } else { st.cx + 90 };
                 teleport_to(st, away_x, st.cy, true, &mut out);
                 return out;
             }
             if self.step_stalls >= 2 {
-                self.portal_probe_mode = (self.portal_probe_mode + 1) % 3;
+                self.portal_probe_mode = (self.portal_probe_mode + 1) % 4;
                 if edge.kind == EdgeKind::Portal
                     && !is_offline_map(st.map_id)
                     && self.zone_resync_count < 1
@@ -408,17 +422,70 @@ impl Navigator {
             ));
         }
 
-        if now_ms - self.last_change_req_ms < 850 {
+        if now_ms - self.last_change_req_ms < PORTAL_CHANGE_COOLDOWN_MS {
             return;
         }
         self.last_dst_x = tx;
         self.last_dst_y = ty;
+        let use_offline = (wp.is_enter && wp.is_offline)
+            || is_offline_map(edge.to_map)
+            || st.is_training_map();
+        let overhead_ceiling = st.map_id == 47 && wp.max_y <= 48;
+        let allow_instant = self.portal_instant_tries < MAX_INSTANT_PORTAL_TRIES
+            && !is_air_map(st.map_id)
+            && (!overhead_ceiling || st.has_item_time(4387, now_ms));
+
+        // 1-shot instant portal cross (Mod PC 3-shot settle when !TĐLT, 1-shot when TĐLT or <50px)
+        // followed immediately by `request_change_map` / `get_map_offline` in the exact same tick!
+        // Automatically degrades to bounded tile-grid BFS after 2 tries if any exotic map rejects it.
+        if allow_instant {
+            let attempt = self.portal_instant_tries;
+            let (itx, ity) = if attempt > 0 {
+                let alt_mode = (self.portal_probe_mode + attempt) % 4;
+                let alt_px = compute_portal_target(
+                    wp.min_x, wp.min_y, wp.max_x, wp.max_y,
+                    wp.is_enter, wp.is_offline, map_w, wp.max_y, alt_mode,
+                ).0;
+                let alt_fy = st
+                    .map_grid
+                    .as_ref()
+                    .map(|g| g.find_floor_y(&st.tile_types, alt_px, wp.max_y))
+                    .unwrap_or(wp.max_y);
+                compute_portal_target(
+                    wp.min_x, wp.min_y, wp.max_x, wp.max_y,
+                    wp.is_enter, wp.is_offline, map_w, alt_fy, alt_mode,
+                )
+            } else {
+                (tx, ty)
+            };
+            self.last_dst_x = itx;
+            self.last_dst_y = ity;
+            self.last_move_ms = now_ms;
+            instant_tele_burst(st, itx, ity, false, now_ms, out);
+            self.last_sent_x = st.cx_send;
+            self.last_sent_y = st.cy_send;
+            self.portal_instant_tries = self.portal_instant_tries.saturating_add(1);
+            self.last_change_req_ms = now_ms;
+            // On 2nd instant try for an offline-flagged exit portal, alternate -33/-23 in case server expects the other.
+            let send_offline = if attempt > 0 && wp.is_offline && !wp.is_enter && !st.is_training_map() {
+                !use_offline
+            } else {
+                use_offline
+            };
+            if send_offline {
+                out.push(tx::get_map_offline());
+            } else {
+                out.push(tx::request_change_map());
+            }
+            return;
+        }
+
         let y_tol = 24;
         let x_tol = if self.portal_probe_mode > 0 { 24 } else { 96 };
         let aligned_now = |cx: i16, cy: i16| (cx - tx).abs() <= x_tol && (cy - ty).abs() <= y_tol;
         let inside_before = is_inside_wp(st.cx, st.cy, &wp, st.map_id) && aligned_now(st.cx, st.cy);
         if !inside_before {
-            if now_ms - self.last_move_ms < 125 {
+            if now_ms - self.last_move_ms < 95 {
                 return;
             }
             self.last_move_ms = now_ms;
@@ -448,9 +515,6 @@ impl Navigator {
         }
         if is_inside_wp(st.cx, st.cy, &wp, st.map_id) && aligned_now(st.cx, st.cy) {
             self.last_change_req_ms = now_ms;
-            let use_offline = wp.is_offline
-                || is_offline_map(edge.to_map)
-                || st.is_training_map();
             if use_offline {
                 out.push(tx::get_map_offline());
             } else {
@@ -466,7 +530,7 @@ impl Navigator {
         now_ms: i64,
         out: &mut Vec<Packet>,
     ) {
-        if now_ms - self.last_change_req_ms < 850 {
+        if now_ms - self.last_change_req_ms < PORTAL_CHANGE_COOLDOWN_MS {
             return;
         }
         let map_w = st.map_grid.as_ref().map(|g| g.pxw()).unwrap_or(600);
@@ -475,10 +539,20 @@ impl Navigator {
         let tx = (base_tx + self.drop_nudge_dir * 28).clamp(24, (map_w - 24).max(24));
         let air = is_air_map(st.map_id);
         let ty = if air && map_h > 48 { map_h - 24 } else { edge.target_y.max(24) };
+
+        if self.portal_instant_tries < MAX_INSTANT_PORTAL_TRIES {
+            self.last_move_ms = now_ms;
+            instant_tele_burst(st, tx, ty, false, now_ms, out);
+            self.portal_instant_tries = self.portal_instant_tries.saturating_add(1);
+            self.last_change_req_ms = now_ms;
+            out.push(tx::request_change_map());
+            return;
+        }
+
         let move_ty = if air && (st.cx - tx).abs() > 64 && st.cy < 360 { st.cy.min(240) } else { ty };
 
         if !is_at_drop_threshold(st.cx, st.cy, tx, ty, map_h, air) {
-            if now_ms - self.last_move_ms < 125 {
+            if now_ms - self.last_move_ms < 95 {
                 return;
             }
             self.last_move_ms = now_ms;
@@ -558,15 +632,32 @@ impl Navigator {
         }
 
         if let Some(npc) = st.npcs.iter().find(|n| n.template_id as i16 == edge.npc_id).cloned() {
+            let npc_y = (npc.y - 10).max(24);
             if (st.cx - npc.x).abs() > 60 || (st.cy - npc.y).abs() > 60 {
-                if now_ms - self.last_move_ms >= 125 {
+                if self.npc_instant_tries < MAX_INSTANT_NPC_TRIES && !is_air_map(st.map_id) {
+                    if now_ms - self.last_move_ms < 350 {
+                        return;
+                    }
                     self.last_move_ms = now_ms;
-                    let hop = if st.reset_point_count >= 2 { 48 } else { 116 };
-                    fast_nav_move_to(st, npc.x, npc.y, true, hop, now_ms, out);
+                    self.npc_instant_tries = self.npc_instant_tries.saturating_add(1);
+                    instant_tele_burst(st, npc.x, npc_y, true, now_ms, out);
+                    if self.menu_opened_ms == 0 && now_ms - self.last_npc_ms >= 550 {
+                        self.last_npc_ms = now_ms;
+                        self.menu_opened_ms = now_ms;
+                        self.npc_menu_step = 0;
+                        st.last_opened_npc_id = edge.npc_id;
+                        out.push(tx::open_menu(edge.npc_id));
+                    }
+                    return;
+                }
+                if now_ms - self.last_move_ms >= 95 {
+                    self.last_move_ms = now_ms;
+                    let hop = if st.reset_point_count >= 2 { 48 } else { 96 };
+                    fast_nav_move_to(st, npc.x, npc_y, true, hop, now_ms, out);
                 }
                 return;
             }
-            if self.menu_opened_ms == 0 && now_ms - self.last_npc_ms >= 650 {
+            if self.menu_opened_ms == 0 && now_ms - self.last_npc_ms >= 550 {
                 self.last_npc_ms = now_ms;
                 self.menu_opened_ms = now_ms;
                 self.npc_menu_step = 0;

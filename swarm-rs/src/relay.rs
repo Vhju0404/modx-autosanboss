@@ -471,13 +471,21 @@ impl LiveRelayServer {
                     }
                 }
                 Some(10) => {
-                    if let Some(grid) = st.map_grid.as_ref() {
+                    let req_map_id = data.get(1).copied().map(|b| b as u16);
+                    if let Some(grid) = resolve_relay_map_grid(req_map_id, world, st) {
                         let mut out = Vec::with_capacity(3 + grid.maps.len());
                         out.push(10u8);
                         out.push(grid.tmw as u8);
                         out.push(grid.tmh as u8);
                         out.extend_from_slice(&grid.maps);
                         self.queue_packet(-28, &out);
+                    } else if req_map_id
+                        .map(|mid| st.pending_map_info_raw.is_some() && st.pending_map_id == mid)
+                        .unwrap_or(st.is_loading_map)
+                    {
+                        // `nro-swarm` already requested this exact map template from TeaMobi;
+                        // wait for TeaMobi's real `cmd=-28 sub=10` (forwarded by `on_server_rx`)
+                        // instead of replying with the previous map's stale `st.map_grid`!
                     } else {
                         forward.push(Packet { cmd, data });
                     }
@@ -636,6 +644,26 @@ impl LiveRelayServer {
     }
 }
 
+fn resolve_relay_map_grid(
+    req_map_id: Option<u16>,
+    world: &Arc<SharedWorld>,
+    st: &SessionState,
+) -> Option<Arc<crate::world::shared::MapGrid>> {
+    if let Some(mid) = req_map_id {
+        if let Some(g) = world.get_map_grid(mid) {
+            return Some(g);
+        }
+        if st.map_id == mid && !st.is_loading_map && st.pending_map_info_raw.is_none() {
+            return st.map_grid.clone();
+        }
+        return None;
+    }
+    if !st.is_loading_map && st.pending_map_info_raw.is_none() {
+        return st.map_grid.clone();
+    }
+    None
+}
+
 fn is_preworld_relay_reply(cmd: i8, data: &[u8]) -> bool {
     match cmd {
         -87 | -67 | 11 | -66 | -32 | -74 | 66 | -111 | -77 | -93 | -31 | -82 | -41 => true,
@@ -724,3 +752,7 @@ pub async fn drive_session_relay(
     }
     true
 }
+
+#[cfg(test)]
+#[path = "relay_tests.rs"]
+mod tests;
